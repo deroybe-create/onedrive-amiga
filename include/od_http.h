@@ -4,6 +4,9 @@
 #ifndef OD_HTTP_H
 #define OD_HTTP_H
 
+/* Wenn gesetzt, wird jede Rohantwort (mit Kopfzeilen) an RAM:od-debug.txt angehängt */
+extern int od_http_debug;
+
 /* Öffnet bsdsocket.library und AmiSSL. Rückgabe 0 = ok. */
 int  od_net_open(void);
 void od_net_close(void);

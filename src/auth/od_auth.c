@@ -22,8 +22,8 @@
 
 static const char version[] = "$VER: od-auth 0.1 (19.12.2026)";
 
-#define TEMPLATE "REFRESH/S,CLIENTID/K"
-enum { ARG_REFRESH, ARG_CLIENTID, ARG_COUNT };
+#define TEMPLATE "REFRESH/S,CLIENTID/K,DEBUG/S"
+enum { ARG_REFRESH, ARG_CLIENTID, ARG_DEBUG, ARG_COUNT };
 
 static char *resp;
 static char *tok_access;
@@ -151,7 +151,10 @@ static int do_login(const char *client_id)
     if (od_json_get_string(resp, "device_code", device_code, sizeof(device_code)) < 0 ||
         od_json_get_string(resp, "user_code", user_code, sizeof(user_code)) < 0 ||
         od_json_get_string(resp, "verification_uri", verify_uri, sizeof(verify_uri)) < 0) {
-        printf("Unerwartete Antwort vom Anmeldeserver.\n");
+        printf("Unerwartete Antwort vom Anmeldeserver (Status %d, %d Zeichen).\n",
+               status, (int)strlen(resp));
+        printf("Anfang: %.200s\n", resp);
+        printf("Tipp: od-auth DEBUG speichert die komplette Antwort in RAM:od-debug.txt\n");
         return -1;
     }
     od_json_get_long(resp, "interval", &interval);
@@ -268,6 +271,8 @@ int main(void)
         PrintFault(IoErr(), (STRPTR)"od-auth");
         return RETURN_FAIL;
     }
+    if (args[ARG_DEBUG])
+        od_http_debug = 1;
     if (args[ARG_CLIENTID])
         client_id = (const char *)args[ARG_CLIENTID];
 

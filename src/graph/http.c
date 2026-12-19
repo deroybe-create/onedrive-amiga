@@ -35,6 +35,8 @@ struct Library *AmiSSLMasterBase = NULL;
 struct Library *AmiSSLBase       = NULL;
 struct Library *AmiSSLExtBase    = NULL;
 
+int od_http_debug = 0;
+
 static SSL_CTX *ssl_ctx = NULL;
 static int amissl_open = 0;
 
@@ -244,6 +246,17 @@ int od_https_request(const char *host, const char *method, const char *path,
         total += r;
     }
     resp[total] = 0;
+
+    if (od_http_debug) {
+        FILE *f = fopen("RAM:od-debug.txt", "a");
+        if (f) {
+            fprintf(f, "=== %s https://%s%s (%d Bytes) ===\n", method, host, path, total);
+            fwrite(resp, 1, total, f);
+            fprintf(f, "\n\n");
+            fclose(f);
+        }
+        printf("[debug] %d Bytes empfangen, gespeichert in RAM:od-debug.txt\n", total);
+    }
 
     /* Statuszeile "HTTP/1.x 200 OK" auswerten */
     if (strncmp(resp, "HTTP/", 5) != 0)
