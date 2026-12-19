@@ -166,6 +166,37 @@ static void debug_write_masked(FILE *f, const char *p, int len)
     }
 }
 
+/* eigene Variante, damit es mit jeder C-Bibliothek baut */
+static int ci_ncmp(const char *a, const char *b, int n)
+{
+    while (n-- > 0) {
+        char x = *a++, y = *b++;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        if (x != y || !x)
+            return x - y;
+    }
+    return 0;
+}
+
+/* Prüft, ob die Kopfzeilen "Transfer-Encoding: chunked" enthalten
+ * (Groß-/Kleinschreibung egal). */
+static int header_has_chunked(const char *hdr)
+{
+    const char *p = hdr;
+    while ((p = strchr(p, '\n')) != NULL) {
+        p++;
+        if (ci_ncmp(p, "Transfer-Encoding:", 18) == 0) {
+            const char *v = p + 18;
+            while (*v == ' ')
+                v++;
+            if (ci_ncmp(v, "chunked", 7) == 0)
+                return 1;
+        }
+    }
+    return 0;
+}
+
 static long tcp_connect(const char *host, int port)
 {
     struct hostent *he;
@@ -319,9 +350,16 @@ int od_https_request(const char *host, const char *method, const char *path,
     p = strstr(resp, "\r\n\r\n");
     if (!p)
         goto out;
-    p += 4;
-    ret = total - (int)(p - resp);
-    memmove(resp, p, ret + 1);
+    {
+        int chunked;
+        *p = 0;                      /* Kopfteil kurz abschließen */
+        chunked = header_has_chunked(resp);
+        p += 4;
+        ret = total - (int)(p - resp);
+        memmove(resp, p, ret + 1);
+        if (chunked)
+            ret = od_http_dechunk(resp, ret);
+    }
 
 out:
     if (hdr)

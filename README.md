@@ -20,7 +20,8 @@ Microsoft OneDrive als AmigaDOS-Laufwerk (`ONEDRIVE:`) für klassische Amigas mi
 
 ```
 src/auth/      Anmelde-Tool (Device Code Flow, Token speichern/erneuern)
-src/graph/     HTTP/JSON-Aufrufe an die Microsoft Graph API
+src/graph/     HTTP, JSON, Token-Verwaltung (gemeinsam genutzt)
+src/tools/     kleine Kommandozeilen-Werkzeuge (od-ls, ...)
 src/handler/   DOS-Handler ONEDRIVE:
 include/       gemeinsame Header
 dist/          Mountlist, Icons, Installer
@@ -45,6 +46,15 @@ od-auth REFRESH    Access-Token mit dem gespeicherten Refresh-Token erneuern
 ```
 
 Die Tokens liegen danach in `ENVARC:onedrive-amiga/`.
+
+## Ordner auflisten (od-ls)
+
+```
+od-ls                    Hauptordner von OneDrive
+od-ls Dokumente/Amiga    Unterordner
+```
+
+Ein abgelaufenes Token wird automatisch erneuert.
 
 ## Fahrplan
 

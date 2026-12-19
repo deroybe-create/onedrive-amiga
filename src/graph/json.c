@@ -57,6 +57,40 @@ static const char *find_value(const char *json, const char *key)
     return NULL;
 }
 
+static long hex4(const char *p)
+{
+    long v = 0;
+    int i;
+    for (i = 0; i < 4; i++) {
+        char c = p[i];
+        v <<= 4;
+        if (c >= '0' && c <= '9') v |= c - '0';
+        else if (c >= 'a' && c <= 'f') v |= c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') v |= c - 'A' + 10;
+        else return -1;
+    }
+    return v;
+}
+
+/* Hängt einen Unicode-Codepunkt als UTF-8 an. Rückgabe: neue Länge oder -1. */
+static int put_utf8(char *out, int n, int outsize, long cp)
+{
+    unsigned char b[4];
+    int k, len;
+
+    if (cp < 0x80)         { b[0] = (unsigned char)cp; len = 1; }
+    else if (cp < 0x800)   { b[0] = 0xC0 | (cp >> 6);  b[1] = 0x80 | (cp & 0x3F); len = 2; }
+    else if (cp < 0x10000) { b[0] = 0xE0 | (cp >> 12); b[1] = 0x80 | ((cp >> 6) & 0x3F);
+                             b[2] = 0x80 | (cp & 0x3F); len = 3; }
+    else                   { b[0] = 0xF0 | (cp >> 18); b[1] = 0x80 | ((cp >> 12) & 0x3F);
+                             b[2] = 0x80 | ((cp >> 6) & 0x3F); b[3] = 0x80 | (cp & 0x3F); len = 4; }
+    if (n + len >= outsize)
+        return -1;
+    for (k = 0; k < len; k++)
+        out[n++] = (char)b[k];
+    return n;
+}
+
 int od_json_get_string(const char *json, const char *key, char *out, int outsize)
 {
     const char *p = find_value(json, key);
@@ -77,19 +111,24 @@ int od_json_get_string(const char *json, const char *key, char *out, int outsize
             case 'b': c = '\b'; break;
             case 'f': c = '\f'; break;
             case 'u': {
-                /* \uXXXX: ASCII übernehmen, alles andere als '?' */
-                char hex[5];
-                long v;
-                int i;
-                for (i = 0; i < 4 && p[i]; i++)
-                    hex[i] = p[i];
-                hex[i] = 0;
-                p += i;
-                v = strtol(hex, NULL, 16);
-                c = (v > 0 && v < 128) ? (char)v : '?';
-                break;
+                /* \uXXXX als UTF-8 ablegen, Ersatzpaare zusammensetzen */
+                long cp = hex4(p);
+                if (cp < 0)
+                    return -1;
+                p += 4;
+                if (cp >= 0xD800 && cp <= 0xDBFF && p[0] == '\\' && p[1] == 'u') {
+                    long lo = hex4(p + 2);
+                    if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                        p += 6;
+                    }
+                }
+                n = put_utf8(out, n, outsize, cp);
+                if (n < 0)
+                    return -1;
+                continue;
             }
-            default: break; /* " \ / unverändert */
+            default: break; /* " \\ / unverändert */
             }
         }
         if (n < outsize - 1)
@@ -116,4 +155,125 @@ int od_json_get_long(const char *json, const char *key, long *out)
         return -1;
     *out = v;
     return 0;
+}
+
+int od_json_has_key(const char *json, const char *key)
+{
+    return find_value(json, key) != NULL;
+}
+
+int od_json_array_next(const char *json, const char *key, const char **pos,
+                       char *out, int outsize)
+{
+    const char *p = *pos, *start;
+    int depth = 0;
+
+    if (!p) {
+        p = find_value(json, key);
+        if (!p || *p != '[')
+            return -1;
+        p++;
+    }
+    while (*p == ' ' || *p == ',' || *p == '\t' || *p == '\r' || *p == '\n')
+        p++;
+    if (*p == ']' || *p == 0) {
+        *pos = p;
+        return 0;
+    }
+    if (*p != '{')
+        return -1;
+
+    start = p;
+    while (*p) {
+        if (*p == '"') {
+            p = skip_string(p);
+            continue;
+        }
+        if (*p == '{' || *p == '[')
+            depth++;
+        else if (*p == '}' || *p == ']') {
+            if (--depth == 0) {
+                p++;
+                break;
+            }
+        }
+        p++;
+    }
+    if (depth != 0 || (p - start) >= outsize)
+        return -1;
+    memcpy(out, start, p - start);
+    out[p - start] = 0;
+    *pos = p;
+    return 1;
+}
+
+void od_utf8_to_latin1(const char *in, char *out, int outsize)
+{
+    const unsigned char *p = (const unsigned char *)in;
+    int n = 0;
+
+    while (*p && n < outsize - 1) {
+        unsigned long cp;
+        if (p[0] < 0x80) {
+            cp = *p++;
+        } else if ((p[0] & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
+            cp = ((p[0] & 0x1F) << 6) | (p[1] & 0x3F);
+            p += 2;
+        } else if ((p[0] & 0xF0) == 0xE0 && p[1] && p[2]) {
+            cp = 0x100; p += 3;                 /* außerhalb Latin-1 */
+        } else if ((p[0] & 0xF8) == 0xF0 && p[1] && p[2] && p[3]) {
+            cp = 0x100; p += 4;
+        } else {
+            cp = '?'; p++;
+        }
+        out[n++] = (cp < 0x100) ? (char)cp : '?';
+    }
+    out[n] = 0;
+}
+
+void od_latin1_to_utf8(const char *in, char *out, int outsize)
+{
+    const unsigned char *p = (const unsigned char *)in;
+    int n = 0;
+
+    while (*p) {
+        if (*p < 0x80) {
+            if (n + 1 >= outsize) break;
+            out[n++] = (char)*p;
+        } else {
+            if (n + 2 >= outsize) break;
+            out[n++] = (char)(0xC0 | (*p >> 6));
+            out[n++] = (char)(0x80 | (*p & 0x3F));
+        }
+        p++;
+    }
+    out[n] = 0;
+}
+
+int od_json_get_object(const char *json, const char *key, char *out, int outsize)
+{
+    const char *p = find_value(json, key), *start;
+    int depth = 0;
+
+    if (!p || *p != '{')
+        return -1;
+    start = p;
+    while (*p) {
+        if (*p == '"') {
+            p = skip_string(p);
+            continue;
+        }
+        if (*p == '{' || *p == '[')
+            depth++;
+        else if ((*p == '}' || *p == ']') && --depth == 0) {
+            p++;
+            break;
+        }
+        p++;
+    }
+    if (depth != 0 || (p - start) >= outsize)
+        return -1;
+    memcpy(out, start, p - start);
+    out[p - start] = 0;
+    return (int)(p - start);
 }

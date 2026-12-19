@@ -33,21 +33,29 @@ endif
 
 BUILD   = build
 
-AUTH_SRC    = $(wildcard src/auth/*.c) $(wildcard src/graph/*.c)
+GRAPH_SRC   = $(wildcard src/graph/*.c)
+AUTH_SRC    = $(wildcard src/auth/*.c) $(GRAPH_SRC)
+LS_SRC      = src/tools/od_ls.c $(GRAPH_SRC)
 HANDLER_SRC = $(wildcard src/handler/*.c) $(wildcard src/graph/*.c)
 
 AUTH_OBJ    = $(patsubst src/%.c,$(BUILD)/%.o,$(AUTH_SRC))
+LS_OBJ      = $(patsubst src/%.c,$(BUILD)/%.o,$(LS_SRC))
 HANDLER_OBJ = $(patsubst src/%.c,$(BUILD)/%.o,$(HANDLER_SRC))
 
-.PHONY: all auth handler clean
+.PHONY: all auth ls handler clean
 
-all: auth
+all: auth ls
 
 auth: $(BUILD)/od-auth
+
+ls: $(BUILD)/od-ls
 
 handler: $(BUILD)/onedrive-handler
 
 $(BUILD)/od-auth: $(AUTH_OBJ)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+$(BUILD)/od-ls: $(LS_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 $(BUILD)/onedrive-handler: $(HANDLER_OBJ)

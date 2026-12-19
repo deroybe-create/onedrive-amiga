@@ -27,6 +27,9 @@ int od_https_request(const char *host, const char *method, const char *path,
                      const char *bearer,
                      char *resp, int resp_size, int *status);
 
+/* Löst chunked-Kodierung im Puffer auf. Rückgabe: neue Länge. */
+int od_http_dechunk(char *buf, int len);
+
 /* URL-Kodierung für Formularfelder. Rückgabe: Länge oder -1, wenn zu lang. */
 int od_urlencode(const char *in, char *out, int outsize);
 
