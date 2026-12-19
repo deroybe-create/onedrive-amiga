@@ -19,7 +19,8 @@ ifeq ($(COMPILER),vbcc)
   LIBS    = -lamiga
 else
   CC      = $(TOOLCHAIN)/bin/m68k-amigaos-gcc
-  CFLAGS  = -noixemul -m68020 -O2 -Wall -Iinclude
+  CFLAGS  = -noixemul -m68020 -O2 -Wall -Iinclude \
+            -idirafter $(TOOLCHAIN)/m68k-amigaos/ndk-include
   LDFLAGS = -noixemul -m68020 -s
   LIBS    =
 endif
