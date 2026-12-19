@@ -20,7 +20,11 @@
 #include "od_http.h"
 #include "od_json.h"
 
-static const char version[] = "$VER: od-auth 0.1 (19.12.2026)";
+static const char version[] = "$VER: od-auth 0.1 (20.12.2026)";
+
+/* OpenSSL braucht beim TLS-Aufbau viel Stack. libnix (gcc) und vbcc legen
+ * beim Start automatisch einen größeren Stack an, wenn __stack gesetzt ist. */
+unsigned long __stack = 65536;
 
 #define TEMPLATE "REFRESH/S,CLIENTID/K,DEBUG/S"
 enum { ARG_REFRESH, ARG_CLIENTID, ARG_DEBUG, ARG_COUNT };
