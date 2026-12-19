@@ -38,8 +38,9 @@ static const char *find_value(const char *json, const char *key)
         if (*p == '"') {
             const char *start = p + 1;
             const char *end = skip_string(p);
-            if (depth == 1 && (size_t)(end - start - 1) == klen &&
-                strncmp(start, key, klen) == 0) {
+            /* end steht hinter dem schließenden Anführungszeichen */
+            if (depth == 1 && end > start && (size_t)(end - start) == klen + 1 &&
+                start[klen] == '"' && memcmp(start, key, klen) == 0) {
                 const char *v = skip_ws(end);
                 if (*v == ':')
                     return skip_ws(v + 1);
