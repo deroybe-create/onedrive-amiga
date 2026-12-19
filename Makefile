@@ -1,18 +1,34 @@
-# onedrive-amiga – Cross-Build mit vbcc für AmigaOS 3.x (68020+)
+# onedrive-amiga – Cross-Build für AmigaOS 3.x (68020+)
 #
-# Beispiel:
-#   make NDK=/opt/amiga/NDK3.2 AMISSL=/opt/amiga/AmiSSL
+# Standard: m68k-amigaos-gcc (bebbo-Toolchain)
+#   make
+#   make TOOLCHAIN=/mnt/fiorebuild/NEXUS_IP/Toolchain/current AMISSL=/pfad/zum/AmiSSL-SDK
+#
+# Alternativ vbcc:
+#   make COMPILER=vbcc NDK=/opt/amiga/NDK3.2 AMISSL=/opt/amiga/AmiSSL
 
-CC      = vc
-CONFIG  = +aos68k
-CPU     = -cpu=68020
-NDK     ?= /opt/amiga/NDK3.2
-AMISSL  ?= /opt/amiga/AmiSSL
+COMPILER  ?= gcc
+TOOLCHAIN ?= /mnt/fiorebuild/NEXUS_IP/Toolchain/current
+AMISSL    ?=
+NDK       ?=
 
-CFLAGS  = $(CONFIG) $(CPU) -c99 -O2 -Iinclude \
-          -I$(NDK)/Include_H -I$(AMISSL)/include
-LDFLAGS = $(CONFIG) $(CPU)
-LIBS    = -lamiga
+ifeq ($(COMPILER),vbcc)
+  CC      = vc
+  CFLAGS  = +aos68k -cpu=68020 -c99 -O2 -Iinclude -I$(NDK)/Include_H
+  LDFLAGS = +aos68k -cpu=68020
+  LIBS    = -lamiga
+else
+  CC      = $(TOOLCHAIN)/bin/m68k-amigaos-gcc
+  CFLAGS  = -noixemul -m68020 -O2 -Wall -Iinclude
+  LDFLAGS = -noixemul -m68020 -s
+  LIBS    =
+endif
+
+# AmiSSL-SDK nur einbinden, wenn ein Pfad angegeben ist
+# (bei der bebbo-Toolchain kann es schon im Standard-Include-Pfad liegen)
+ifneq ($(AMISSL),)
+  CFLAGS += -I$(AMISSL)/include
+endif
 
 BUILD   = build
 
@@ -31,7 +47,6 @@ auth: $(BUILD)/od-auth
 handler: $(BUILD)/onedrive-handler
 
 $(BUILD)/od-auth: $(AUTH_OBJ)
-	@if [ -z "$(AUTH_OBJ)" ]; then echo "Noch keine Quellen in src/auth/"; exit 1; fi
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 $(BUILD)/onedrive-handler: $(HANDLER_OBJ)

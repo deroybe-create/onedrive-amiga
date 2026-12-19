@@ -28,12 +28,14 @@ dist/          Mountlist, Icons, Installer
 
 ## Bauen
 
-Cross-Compile unter Linux mit vbcc (`+aos68k`). Die Pfade zu NDK und AmiSSL-SDK
-werden im `Makefile` oder auf der Kommandozeile gesetzt:
+Cross-Compile unter Linux, standardmäßig mit `m68k-amigaos-gcc` (bebbo-Toolchain):
 
 ```
-make NDK=/opt/amiga/NDK3.2 AMISSL=/opt/amiga/AmiSSL
+make TOOLCHAIN=/pfad/zur/toolchain AMISSL=/pfad/zum/AmiSSL-SDK
 ```
+
+`AMISSL` kann entfallen, wenn die AmiSSL-Header schon in der Toolchain liegen.
+Mit vbcc: `make COMPILER=vbcc NDK=... AMISSL=...`
 
 ## Anmelden (od-auth)
 
