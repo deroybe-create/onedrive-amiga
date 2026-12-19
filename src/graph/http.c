@@ -131,6 +131,41 @@ int od_urlencode(const char *in, char *out, int outsize)
     return n;
 }
 
+/* Schreibt die Antwort in die Debug-Datei, kürzt dabei aber alle
+ * Geheimnisse (Tokens, device_code) auf die ersten 6 Zeichen. */
+static void debug_write_masked(FILE *f, const char *p, int len)
+{
+    static const char *keys[] = {
+        "\"access_token\":\"", "\"refresh_token\":\"",
+        "\"device_code\":\"",  "\"id_token\":\"", NULL
+    };
+    const char *end = p + len;
+
+    while (p < end) {
+        int i, hit = 0;
+        for (i = 0; keys[i]; i++) {
+            int kl = (int)strlen(keys[i]);
+            if (end - p >= kl && memcmp(p, keys[i], kl) == 0) {
+                const char *v = p + kl;
+                int n = 0;
+                fwrite(p, 1, kl, f);
+                while (v < end && *v != '"') {
+                    if (n < 6)
+                        fputc(*v, f);
+                    n++;
+                    v++;
+                }
+                fprintf(f, "...[%d Zeichen entfernt]", n > 6 ? n - 6 : 0);
+                p = v;
+                hit = 1;
+                break;
+            }
+        }
+        if (!hit)
+            fputc(*p++, f);
+    }
+}
+
 static long tcp_connect(const char *host, int port)
 {
     struct hostent *he;
@@ -264,7 +299,7 @@ int od_https_request(const char *host, const char *method, const char *path,
         FILE *f = fopen("PROGDIR:od-debug.txt", "a");
         if (f) {
             fprintf(f, "=== %s https://%s%s (%d Bytes) ===\n", method, host, path, total);
-            fwrite(resp, 1, total, f);
+            debug_write_masked(f, resp, total);
             fprintf(f, "\n\n");
             fclose(f);
         }
