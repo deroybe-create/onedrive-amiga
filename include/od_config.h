@@ -8,7 +8,7 @@
 #define OD_CONFIG_H
 
 /* Anwendungs-ID (Client) aus der Microsoft-Entra-App-Registrierung */
-#define OD_CLIENT_ID     "00000000-0000-0000-0000-000000000000"
+#define OD_CLIENT_ID     "b6da97c1-ed8f-4cf7-b377-3f926530232e"
 
 /* "common"    = private UND Firmen-/Schulkonten
  * "consumers" = nur private Microsoft-Konten
