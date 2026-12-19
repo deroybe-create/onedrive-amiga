@@ -26,6 +26,7 @@
 #include <proto/amissl.h>
 #include <openssl/ssl.h>
 #include <openssl/err.h>
+#include <openssl/x509v3.h>
 
 #include "od_http.h"
 
@@ -54,10 +55,10 @@ int od_net_open(void)
     if (OpenAmiSSLTags(AMISSL_CURRENT_VERSION,
                        AmiSSL_UsesOpenSSLStructs, FALSE,
                        AmiSSL_InitAmiSSL,         TRUE,
-                       AmiSSL_GetAmiSSLBase,      &AmiSSLBase,
-                       AmiSSL_GetAmiSSLExtBase,   &AmiSSLExtBase,
-                       AmiSSL_SocketBase,         SocketBase,
-                       AmiSSL_ErrNoPtr,           &errno,
+                       AmiSSL_GetAmiSSLBase,      (ULONG)&AmiSSLBase,
+                       AmiSSL_GetAmiSSLExtBase,   (ULONG)&AmiSSLExtBase,
+                       AmiSSL_SocketBase,         (ULONG)SocketBase,
+                       AmiSSL_ErrNoPtr,           (ULONG)&errno,
                        TAG_DONE) != 0) {
         printf("AmiSSL konnte nicht initialisiert werden.\n");
         return -1;
@@ -183,7 +184,8 @@ int od_https_request(const char *host, const char *method, const char *path,
         goto out;
     SSL_set_fd(ssl, (int)sock);
     SSL_set_tlsext_host_name(ssl, host);   /* SNI */
-    SSL_set1_host(ssl, host);              /* Zertifikat muss zum Namen passen */
+    /* Zertifikat muss zum Hostnamen passen */
+    X509_VERIFY_PARAM_set1_host(SSL_get0_param(ssl), host, 0);
 
     if (SSL_connect(ssl) != 1) {
         printf("TLS-Verbindung zu %s fehlgeschlagen (Zertifikat?).\n", host);
