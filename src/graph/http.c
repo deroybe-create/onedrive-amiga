@@ -187,9 +187,25 @@ int od_https_request(const char *host, const char *method, const char *path,
     /* Zertifikat muss zum Hostnamen passen */
     X509_VERIFY_PARAM_set1_host(SSL_get0_param(ssl), host, 0);
 
-    if (SSL_connect(ssl) != 1) {
-        printf("TLS-Verbindung zu %s fehlgeschlagen (Zertifikat?).\n", host);
-        goto out;
+    {
+        int rc = SSL_connect(ssl);
+        if (rc != 1) {
+            char ebuf[256];
+            unsigned long e;
+            long vr = SSL_get_verify_result(ssl);
+
+            printf("TLS-Verbindung zu %s fehlgeschlagen.\n", host);
+            printf("  SSL_connect=%d, SSL_get_error=%d, errno=%d\n",
+                   rc, SSL_get_error(ssl, rc), errno);
+            if (vr != X509_V_OK)
+                printf("  Zertifikat: %s (%ld)\n",
+                       X509_verify_cert_error_string(vr), vr);
+            while ((e = ERR_get_error()) != 0) {
+                ERR_error_string_n(e, ebuf, sizeof(ebuf));
+                printf("  %s\n", ebuf);
+            }
+            goto out;
+        }
     }
 
     /* Kopfzeilen zusammenbauen; ein Bearer-Token kann mehrere KB lang sein */
