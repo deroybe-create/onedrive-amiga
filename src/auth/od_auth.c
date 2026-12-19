@@ -154,7 +154,7 @@ static int do_login(const char *client_id)
         printf("Unerwartete Antwort vom Anmeldeserver (Status %d, %d Zeichen).\n",
                status, (int)strlen(resp));
         printf("Anfang: %.200s\n", resp);
-        printf("Tipp: od-auth DEBUG speichert die komplette Antwort in RAM:od-debug.txt\n");
+        printf("Tipp: od-auth DEBUG speichert die komplette Antwort in PROGDIR:od-debug.txt\n");
         return -1;
     }
     od_json_get_long(resp, "interval", &interval);
@@ -296,6 +296,10 @@ int main(void)
             ret = do_login(client_id) == 0 ? RETURN_OK : RETURN_ERROR;
     }
     od_net_close();
+    if (od_http_debug) {
+        printf("[trace] Programmende\n");
+        fflush(stdout);
+    }
 
 out:
     if (resp)        free(resp);

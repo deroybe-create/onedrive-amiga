@@ -4,7 +4,8 @@
 #ifndef OD_HTTP_H
 #define OD_HTTP_H
 
-/* Wenn gesetzt, wird jede Rohantwort (mit Kopfzeilen) an RAM:od-debug.txt angehängt */
+/* Wenn gesetzt, wird jede Rohantwort (mit Kopfzeilen) an PROGDIR:od-debug.txt angehängt,
+ * und jeder Netzwerkschritt wird als [trace] ausgegeben */
 extern int od_http_debug;
 
 /* Öffnet bsdsocket.library und AmiSSL. Rückgabe 0 = ok. */

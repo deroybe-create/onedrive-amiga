@@ -37,6 +37,11 @@ struct Library *AmiSSLExtBase    = NULL;
 
 int od_http_debug = 0;
 
+/* Im DEBUG-Modus jeden Schritt sofort ausgeben und kurz warten,
+ * damit bei einem Systemstillstand der letzte Schritt sichtbar bleibt. */
+#define TRACE(msg) do { if (od_http_debug) { printf("[trace] %s\n", msg); \
+                        fflush(stdout); Delay(10); } } while (0)
+
 static SSL_CTX *ssl_ctx = NULL;
 static int amissl_open = 0;
 
@@ -81,21 +86,26 @@ int od_net_open(void)
 void od_net_close(void)
 {
     if (ssl_ctx) {
+        TRACE("SSL_CTX_free");
         SSL_CTX_free(ssl_ctx);
         ssl_ctx = NULL;
     }
     if (amissl_open) {
+        TRACE("CloseAmiSSL");
         CloseAmiSSL();
         amissl_open = 0;
     }
     if (AmiSSLMasterBase) {
+        TRACE("CloseLibrary amisslmaster");
         CloseLibrary(AmiSSLMasterBase);
         AmiSSLMasterBase = NULL;
     }
     if (SocketBase) {
+        TRACE("CloseLibrary bsdsocket");
         CloseLibrary(SocketBase);
         SocketBase = NULL;
     }
+    TRACE("Netz geschlossen");
 }
 
 int od_urlencode(const char *in, char *out, int outsize)
@@ -177,6 +187,7 @@ int od_https_request(const char *host, const char *method, const char *path,
     *status = 0;
     resp[0] = 0;
 
+    TRACE("connect");
     sock = tcp_connect(host, 443);
     if (sock < 0)
         return -1;
@@ -189,6 +200,7 @@ int od_https_request(const char *host, const char *method, const char *path,
     /* Zertifikat muss zum Hostnamen passen */
     X509_VERIFY_PARAM_set1_host(SSL_get0_param(ssl), host, 0);
 
+    TRACE("SSL_connect");
     {
         int rc = SSL_connect(ssl);
         if (rc != 1) {
@@ -233,6 +245,7 @@ int od_https_request(const char *host, const char *method, const char *path,
     if (body_len && ssl_write_all(ssl, body, body_len) < 0)
         goto out;
 
+    TRACE("Antwort lesen");
     /* Antwort komplett lesen, bis der Server die Verbindung schließt */
     for (;;) {
         int r;
@@ -248,14 +261,16 @@ int od_https_request(const char *host, const char *method, const char *path,
     resp[total] = 0;
 
     if (od_http_debug) {
-        FILE *f = fopen("RAM:od-debug.txt", "a");
+        FILE *f = fopen("PROGDIR:od-debug.txt", "a");
         if (f) {
             fprintf(f, "=== %s https://%s%s (%d Bytes) ===\n", method, host, path, total);
             fwrite(resp, 1, total, f);
             fprintf(f, "\n\n");
             fclose(f);
         }
-        printf("[debug] %d Bytes empfangen, gespeichert in RAM:od-debug.txt\n", total);
+        printf("[debug] %d Bytes empfangen, gespeichert in PROGDIR:od-debug.txt\n", total);
+        fflush(stdout);
+        Delay(50);   /* Dateisystem Zeit zum Schreiben geben */
     }
 
     /* Statuszeile "HTTP/1.x 200 OK" auswerten */
@@ -277,9 +292,13 @@ out:
     if (hdr)
         free(hdr);
     if (ssl) {
-        SSL_shutdown(ssl);
+        /* Kein SSL_shutdown: Bei HTTP/1.0 hat der Server die Verbindung
+         * schon geschlossen, ein close_notify ginge an einen toten Socket. */
+        TRACE("SSL_free");
         SSL_free(ssl);
     }
+    TRACE("CloseSocket");
     CloseSocket(sock);
+    TRACE("Anfrage fertig");
     return ret;
 }
