@@ -129,9 +129,10 @@ static int do_login(const char *client_id)
 {
     /* static: der Amiga-Standardstack ist nur 4 KB gross */
     static char path[96];
-    static char body[OD_TOKEN_SIZE + 256];
+    /* Microsofts device_code ist über 1000 Zeichen lang */
+    static char body[16384];
     static char enc_scope[128];
-    static char device_code[1024], enc_code[3072];
+    static char device_code[4096], enc_code[8192];
     static char user_code[32], verify_uri[128];
     long interval = 5, expires = 900, waited = 0;
     int status;
@@ -170,7 +171,10 @@ static int do_login(const char *client_id)
     printf("Warte auf Best\344tigung ... (Ctrl-C bricht ab)\n");
 
     /* 3. Abfragen, bis bestätigt */
-    od_urlencode(device_code, enc_code, sizeof(enc_code));
+    if (od_urlencode(device_code, enc_code, sizeof(enc_code)) < 0) {
+        printf("device_code zu lang.\n");
+        return -1;
+    }
     sprintf(path, "/%s/oauth2/v2.0/token", OD_TENANT);
     sprintf(body,
             "grant_type=urn%%3Aietf%%3Aparams%%3Aoauth%%3Agrant-type%%3Adevice_code"
