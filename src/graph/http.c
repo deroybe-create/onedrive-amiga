@@ -1,0 +1,254 @@
+/*
+ * http.c – HTTPS-Anfragen über bsdsocket.library und AmiSSL 5
+ *
+ * Benutzt HTTP/1.0: Der Server antwortet dann ohne "chunked"-Kodierung
+ * und schließt die Verbindung am Ende. Das hält den Code klein.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <errno.h>
+
+#include <exec/types.h>
+#include <proto/exec.h>
+#include <proto/dos.h>
+
+/* bsdsocket-Header: je nach SDK <proto/bsdsocket.h> (NDK 3.2, Roadshow)
+ * oder <proto/socket.h> (AmiTCP-SDK). Bei Bedarf hier anpassen. */
+#include <proto/bsdsocket.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netdb.h>
+
+#include <libraries/amisslmaster.h>
+#include <libraries/amissl.h>
+#include <proto/amisslmaster.h>
+#include <proto/amissl.h>
+#include <openssl/ssl.h>
+#include <openssl/err.h>
+
+#include "od_http.h"
+
+struct Library *SocketBase       = NULL;
+struct Library *AmiSSLMasterBase = NULL;
+struct Library *AmiSSLBase       = NULL;
+struct Library *AmiSSLExtBase    = NULL;
+
+static SSL_CTX *ssl_ctx = NULL;
+static int amissl_open = 0;
+
+int od_net_open(void)
+{
+    SocketBase = OpenLibrary("bsdsocket.library", 4);
+    if (!SocketBase) {
+        printf("Kein TCP/IP-Stack aktiv (bsdsocket.library fehlt).\n");
+        return -1;
+    }
+
+    AmiSSLMasterBase = OpenLibrary("amisslmaster.library", AMISSLMASTER_MIN_VERSION);
+    if (!AmiSSLMasterBase) {
+        printf("AmiSSL 5 ist nicht installiert (amisslmaster.library fehlt).\n");
+        return -1;
+    }
+
+    if (OpenAmiSSLTags(AMISSL_CURRENT_VERSION,
+                       AmiSSL_UsesOpenSSLStructs, FALSE,
+                       AmiSSL_InitAmiSSL,         TRUE,
+                       AmiSSL_GetAmiSSLBase,      &AmiSSLBase,
+                       AmiSSL_GetAmiSSLExtBase,   &AmiSSLExtBase,
+                       AmiSSL_SocketBase,         SocketBase,
+                       AmiSSL_ErrNoPtr,           &errno,
+                       TAG_DONE) != 0) {
+        printf("AmiSSL konnte nicht initialisiert werden.\n");
+        return -1;
+    }
+    amissl_open = 1;
+
+    ssl_ctx = SSL_CTX_new(TLS_client_method());
+    if (!ssl_ctx) {
+        printf("SSL-Kontext konnte nicht erstellt werden.\n");
+        return -1;
+    }
+    SSL_CTX_set_min_proto_version(ssl_ctx, TLS1_2_VERSION);
+    SSL_CTX_set_default_verify_paths(ssl_ctx);   /* AmiSSL:Certs */
+    SSL_CTX_set_verify(ssl_ctx, SSL_VERIFY_PEER, NULL);
+    return 0;
+}
+
+void od_net_close(void)
+{
+    if (ssl_ctx) {
+        SSL_CTX_free(ssl_ctx);
+        ssl_ctx = NULL;
+    }
+    if (amissl_open) {
+        CloseAmiSSL();
+        amissl_open = 0;
+    }
+    if (AmiSSLMasterBase) {
+        CloseLibrary(AmiSSLMasterBase);
+        AmiSSLMasterBase = NULL;
+    }
+    if (SocketBase) {
+        CloseLibrary(SocketBase);
+        SocketBase = NULL;
+    }
+}
+
+int od_urlencode(const char *in, char *out, int outsize)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    int n = 0;
+
+    for (; *in; in++) {
+        unsigned char c = (unsigned char)*in;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+            c == '.' || c == '~') {
+            if (n + 1 >= outsize) return -1;
+            out[n++] = (char)c;
+        } else {
+            if (n + 3 >= outsize) return -1;
+            out[n++] = '%';
+            out[n++] = hex[c >> 4];
+            out[n++] = hex[c & 15];
+        }
+    }
+    out[n] = 0;
+    return n;
+}
+
+static long tcp_connect(const char *host, int port)
+{
+    struct hostent *he;
+    struct sockaddr_in addr;
+    long s;
+
+    he = gethostbyname((STRPTR)host);
+    if (!he) {
+        printf("Name nicht aufl\366sbar: %s\n", host);
+        return -1;
+    }
+
+    s = socket(AF_INET, SOCK_STREAM, 0);
+    if (s < 0)
+        return -1;
+
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port   = htons(port);
+    memcpy(&addr.sin_addr, he->h_addr, he->h_length);
+
+    if (connect(s, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        printf("Verbindung zu %s fehlgeschlagen.\n", host);
+        CloseSocket(s);
+        return -1;
+    }
+    return s;
+}
+
+static int ssl_write_all(SSL *ssl, const char *buf, int len)
+{
+    while (len > 0) {
+        int w = SSL_write(ssl, buf, len);
+        if (w <= 0)
+            return -1;
+        buf += w;
+        len -= w;
+    }
+    return 0;
+}
+
+int od_https_request(const char *host, const char *method, const char *path,
+                     const char *content_type, const char *body,
+                     const char *bearer,
+                     char *resp, int resp_size, int *status)
+{
+    long sock;
+    SSL *ssl = NULL;
+    char *hdr = NULL;
+    int hdr_len, body_len = body ? (int)strlen(body) : 0;
+    int total = 0, ret = -1;
+    char *p;
+
+    *status = 0;
+    resp[0] = 0;
+
+    sock = tcp_connect(host, 443);
+    if (sock < 0)
+        return -1;
+
+    ssl = SSL_new(ssl_ctx);
+    if (!ssl)
+        goto out;
+    SSL_set_fd(ssl, (int)sock);
+    SSL_set_tlsext_host_name(ssl, host);   /* SNI */
+    SSL_set1_host(ssl, host);              /* Zertifikat muss zum Namen passen */
+
+    if (SSL_connect(ssl) != 1) {
+        printf("TLS-Verbindung zu %s fehlgeschlagen (Zertifikat?).\n", host);
+        goto out;
+    }
+
+    /* Kopfzeilen zusammenbauen; ein Bearer-Token kann mehrere KB lang sein */
+    hdr_len = 512 + (int)strlen(path) + (bearer ? (int)strlen(bearer) : 0);
+    hdr = malloc(hdr_len);
+    if (!hdr)
+        goto out;
+
+    p = hdr;
+    p += sprintf(p, "%s %s HTTP/1.0\r\nHost: %s\r\n"
+                    "User-Agent: onedrive-amiga/0.1 (AmigaOS)\r\n"
+                    "Accept: application/json\r\n", method, path, host);
+    if (bearer)
+        p += sprintf(p, "Authorization: Bearer %s\r\n", bearer);
+    if (content_type)
+        p += sprintf(p, "Content-Type: %s\r\n", content_type);
+    if (body || strcmp(method, "POST") == 0)
+        p += sprintf(p, "Content-Length: %d\r\n", body_len);
+    p += sprintf(p, "\r\n");
+
+    if (ssl_write_all(ssl, hdr, (int)(p - hdr)) < 0)
+        goto out;
+    if (body_len && ssl_write_all(ssl, body, body_len) < 0)
+        goto out;
+
+    /* Antwort komplett lesen, bis der Server die Verbindung schließt */
+    for (;;) {
+        int r;
+        if (total >= resp_size - 1) {
+            printf("Antwort zu gro\337 f\374r den Puffer (%d Bytes).\n", resp_size);
+            goto out;
+        }
+        r = SSL_read(ssl, resp + total, resp_size - 1 - total);
+        if (r <= 0)
+            break;
+        total += r;
+    }
+    resp[total] = 0;
+
+    /* Statuszeile "HTTP/1.x 200 OK" auswerten */
+    if (strncmp(resp, "HTTP/", 5) != 0)
+        goto out;
+    p = strchr(resp, ' ');
+    if (p)
+        *status = atoi(p + 1);
+
+    /* Kopfzeilen abschneiden, nur den Körper zurückgeben */
+    p = strstr(resp, "\r\n\r\n");
+    if (!p)
+        goto out;
+    p += 4;
+    ret = total - (int)(p - resp);
+    memmove(resp, p, ret + 1);
+
+out:
+    if (hdr)
+        free(hdr);
+    if (ssl) {
+        SSL_shutdown(ssl);
+        SSL_free(ssl);
+    }
+    CloseSocket(sock);
+    return ret;
+}

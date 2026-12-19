@@ -35,6 +35,15 @@ werden im `Makefile` oder auf der Kommandozeile gesetzt:
 make NDK=/opt/amiga/NDK3.2 AMISSL=/opt/amiga/AmiSSL
 ```
 
+## Anmelden (od-auth)
+
+```
+od-auth            neue Anmeldung: Code erscheint, am Handy/PC bestätigen
+od-auth REFRESH    Access-Token mit dem gespeicherten Refresh-Token erneuern
+```
+
+Die Tokens liegen danach in `ENVARC:onedrive-amiga/`.
+
 ## Fahrplan
 
 1. Anmelde-Tool: Code anfordern, anzeigen, Token holen und speichern

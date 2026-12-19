@@ -35,7 +35,7 @@ $(BUILD)/od-auth: $(AUTH_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 $(BUILD)/onedrive-handler: $(HANDLER_OBJ)
-	@if [ -z "$(HANDLER_OBJ)" ]; then echo "Noch keine Quellen in src/handler/"; exit 1; fi
+	@if [ -z "$(wildcard src/handler/*.c)" ]; then echo "Noch keine Quellen in src/handler/"; exit 1; fi
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 $(BUILD)/%.o: src/%.c
