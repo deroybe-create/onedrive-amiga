@@ -1,0 +1,17 @@
+# Zugangsdaten und Tokens – niemals einchecken
+tokens/
+*.token
+*_token
+test.cfg
+secrets.h
+
+# Build-Ergebnisse
+build/
+*.o
+od-auth
+onedrive-handler
+
+# Amiga-/Editor-Reste
+*.bak
+*~
+.DS_Store
