@@ -207,6 +207,32 @@ int od_json_array_next(const char *json, const char *key, const char **pos,
     return 1;
 }
 
+/* Zusammensetzen von Buchstabe + kombinierendem Zeichen (z. B. "U" + U+0308)
+ * zu einem Latin-1-Zeichen. Solche zerlegten Namen entstehen oft, wenn
+ * Dateien von einem Mac hochgeladen wurden. */
+static int compose_latin1(unsigned char base, unsigned long mark)
+{
+    static const struct { unsigned short mark; const char *from, *to; } tab[] = {
+        { 0x0300, "AEIOUaeiou",  "\xC0\xC8\xCC\xD2\xD9\xE0\xE8\xEC\xF2\xF9" },
+        { 0x0301, "AEIOUYaeiouy","\xC1\xC9\xCD\xD3\xDA\xDD\xE1\xE9\xED\xF3\xFA\xFD" },
+        { 0x0302, "AEIOUaeiou",  "\xC2\xCA\xCE\xD4\xDB\xE2\xEA\xEE\xF4\xFB" },
+        { 0x0303, "ANOano",      "\xC3\xD1\xD5\xE3\xF1\xF5" },
+        { 0x0308, "AEIOUaeiouy", "\xC4\xCB\xCF\xD6\xDC\xE4\xEB\xEF\xF6\xFC\xFF" },
+        { 0x030A, "Aa",          "\xC5\xE5" },
+        { 0x0327, "Cc",          "\xC7\xE7" },
+        { 0, NULL, NULL }
+    };
+    int i;
+    for (i = 0; tab[i].from; i++) {
+        if (tab[i].mark == mark) {
+            const char *f = strchr(tab[i].from, base);
+            if (f && base)
+                return (unsigned char)tab[i].to[f - tab[i].from];
+        }
+    }
+    return -1;
+}
+
 void od_utf8_to_latin1(const char *in, char *out, int outsize)
 {
     const unsigned char *p = (const unsigned char *)in;
@@ -219,12 +245,20 @@ void od_utf8_to_latin1(const char *in, char *out, int outsize)
         } else if ((p[0] & 0xE0) == 0xC0 && (p[1] & 0xC0) == 0x80) {
             cp = ((p[0] & 0x1F) << 6) | (p[1] & 0x3F);
             p += 2;
-        } else if ((p[0] & 0xF0) == 0xE0 && p[1] && p[2]) {
-            cp = 0x100; p += 3;                 /* außerhalb Latin-1 */
+        } else if ((p[0] & 0xF0) == 0xE0 && (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+            cp = ((unsigned long)(p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F);
+            p += 3;
         } else if ((p[0] & 0xF8) == 0xF0 && p[1] && p[2] && p[3]) {
-            cp = 0x100; p += 4;
+            cp = 0x10000; p += 4;               /* außerhalb Latin-1 */
         } else {
             cp = '?'; p++;
+        }
+
+        if (cp >= 0x0300 && cp <= 0x036F) {     /* kombinierendes Zeichen */
+            int c = n > 0 ? compose_latin1((unsigned char)out[n - 1], cp) : -1;
+            if (c >= 0)
+                out[n - 1] = (char)c;           /* mit Buchstaben davor verschmelzen */
+            continue;                           /* sonst einfach weglassen */
         }
         out[n++] = (cp < 0x100) ? (char)cp : '?';
     }

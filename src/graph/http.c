@@ -78,6 +78,17 @@ int od_net_open(void)
         return -1;
     }
     SSL_CTX_set_min_proto_version(ssl_ctx, TLS1_2_VERSION);
+
+    /* ChaCha20 zuerst anbieten: ohne AES-Hardware (also auf jedem 68k)
+     * ist es deutlich schneller als AES-GCM. Der Server entscheidet am Ende. */
+    SSL_CTX_set_cipher_list(ssl_ctx,
+        "ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:"
+        "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:"
+        "HIGH:!aNULL:!MD5:!RC4");
+#if defined(TLS1_3_VERSION) && !defined(OD_NO_TLS13_SUITES)
+    SSL_CTX_set_ciphersuites(ssl_ctx,
+        "TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384");
+#endif
     SSL_CTX_set_default_verify_paths(ssl_ctx);   /* AmiSSL:Certs */
     SSL_CTX_set_verify(ssl_ctx, SSL_VERIFY_PEER, NULL);
     return 0;
@@ -253,6 +264,11 @@ static int tls_handshake(struct od_conn *c, const char *host)
             printf("  %s\n", ebuf);
         }
         return -1;
+    }
+    if (od_http_debug) {
+        printf("[trace] %s, %s\n", SSL_get_version(c->ssl),
+               SSL_CIPHER_get_name(SSL_get_current_cipher(c->ssl)));
+        fflush(stdout);
     }
     return 0;
 }
