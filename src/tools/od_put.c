@@ -259,7 +259,8 @@ static int session_upload(BPTR fh, const char *enc_path)
 
 static int upload(const char *from, const char *to, const char *as)
 {
-    static char remote[1024], utf8[2048], enc[6144];
+    /* enc ist kleiner als die Pfadpuffer (4096), damit "/v1.0/...:/createUploadSession" sicher passt */
+    static char remote[1024], utf8[2048], enc[3500];
     struct DateStamp t0, t1;
     const char *name;
     BPTR fh;
