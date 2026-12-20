@@ -29,8 +29,8 @@ static const char version[] = "$VER: od-get 0.1 (20.12.2026)";
 
 unsigned long __stack = 65536;
 
-#define TEMPLATE "FROM/A,TO,DEBUG/S"
-enum { ARG_FROM, ARG_TO, ARG_DEBUG, ARG_COUNT };
+#define TEMPLATE "FROM/A,TO,DEBUG/S,CHACHA/S"
+enum { ARG_FROM, ARG_TO, ARG_DEBUG, ARG_CHACHA, ARG_COUNT };
 
 #define CHUNK        32768
 #define MAX_REDIRECT 5
@@ -314,6 +314,8 @@ int main(void)
     }
     if (args[ARG_DEBUG])
         od_http_debug = 1;
+    if (args[ARG_CHACHA])
+        od_tls_chacha_only = 1;
 
     if (od_token_init() < 0) {
         printf("Zu wenig Speicher.\n");

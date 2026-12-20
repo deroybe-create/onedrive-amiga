@@ -10,6 +10,9 @@
  * PROGDIR:od-debug.txt angehängt und jeder Netzwerkschritt als [trace] ausgegeben */
 extern int od_http_debug;
 
+/* Wenn gesetzt (vor od_net_open), wird nur ChaCha20-Poly1305 angeboten (Testmodus) */
+extern int od_tls_chacha_only;
+
 /* Öffnet bsdsocket.library und AmiSSL. Rückgabe 0 = ok. */
 int  od_net_open(void);
 void od_net_close(void);
