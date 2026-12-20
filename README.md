@@ -12,7 +12,7 @@ Microsoft OneDrive als AmigaDOS-Laufwerk (`ONEDRIVE:`) für klassische Amigas mi
 
 ## Geplante Voraussetzungen
 
-- AmigaOS 3.x, 68020 oder besser, Fast-RAM
+- AmigaOS 3.1 oder neuer, 68020 oder besser, Fast-RAM
 - TCP/IP-Stack (z. B. Roadshow, AmiTCP, Miami)
 - AmiSSL 5
 
@@ -69,10 +69,14 @@ kaum Speicher. Ctrl-C bricht ab und löscht die Teildatei.
 
 ## Fahrplan
 
-1. Anmelde-Tool: Code anfordern, anzeigen, Token holen und speichern
-2. Graph-Zugriff: Verzeichnis auflisten, Datei herunterladen
-3. Handler nur lesend
-4. Schreiben, große Dateien in Teilen hochladen, automatische Token-Erneuerung
+1. ✓ Anmelde-Tool `od-auth` (Device Code Flow, Token speichern/erneuern)
+2. ✓ `od-ls` – Ordner auflisten
+3. ✓ `od-get` – Datei herunterladen (Streaming, Umleitungen)
+4. `od-put` – Datei hochladen (kleine Dateien direkt, große in Teilen)
+5. DOS-Handler `ONEDRIVE:` – nutzbar aus Workbench, Shell und Directory Opus
+6. Einstellungsfenster: GadTools, wahlweise MUI
+
+Zielsystem: AmigaOS 3.1 oder neuer, 68020+.
 
 ## Lizenz
 
