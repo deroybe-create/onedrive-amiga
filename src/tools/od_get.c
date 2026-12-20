@@ -126,6 +126,13 @@ static void print_graph_error(struct od_conn *c)
     printf("OneDrive meldet Fehler %d: %s\n%s\n", od_https_status(c), code, latin);
 }
 
+static long ticks_between(const struct DateStamp *a, const struct DateStamp *b)
+{
+    return (b->ds_Days - a->ds_Days) * 86400L * TICKS_PER_SECOND +
+           (b->ds_Minute - a->ds_Minute) * 60L * TICKS_PER_SECOND +
+           (b->ds_Tick - a->ds_Tick);
+}
+
 static int is_redirect(int s)
 {
     return s == 301 || s == 302 || s == 303 || s == 307 || s == 308;
@@ -177,6 +184,8 @@ static int download(const char *from, const char *to)
     char *buf;
     BPTR fh;
     long length, total = 0, secs;
+    long n_reads = 0, min_read = 0x7fffffffL, max_read = 0;
+    long ticks_read = 0, ticks_write = 0;
     int ret = -1, aborted = 0;
 
     while (*from == '/' || *from == ':')
@@ -222,14 +231,25 @@ static int download(const char *from, const char *to)
 
     DateStamp(&t0);
     for (;;) {
-        int r = od_https_read(c, buf, CHUNK);
+        struct DateStamp a, b, w;
+        int r;
+
+        DateStamp(&a);
+        r = od_https_read(c, buf, CHUNK);
+        DateStamp(&b);
+        n_reads++;
+        ticks_read += ticks_between(&a, &b);
         if (r <= 0)
             break;
+        if (r < min_read) min_read = r;
+        if (r > max_read) max_read = r;
         if (Write(fh, buf, r) != r) {
             PrintFault(IoErr(), (STRPTR)target);
             aborted = 1;
             break;
         }
+        DateStamp(&w);
+        ticks_write += ticks_between(&b, &w);
         total += r;
         if (length > 0)
             printf("\r  %ld / %ld KB (%ld%%) ", total / 1024, length / 1024,
@@ -264,6 +284,12 @@ static int download(const char *from, const char *to)
     if (secs < 1)
         secs = 1;
     printf("%s: %ld Bytes in %ld s (%ld KB/s)\n", target, total, secs, total / 1024 / secs);
+    if (od_http_debug) {
+        printf("[stat] %ld Lesevorg\344nge, je %ld..%ld Bytes, Schnitt %ld Bytes\n",
+               n_reads, min_read, max_read, n_reads > 1 ? total / (n_reads - 1) : 0);
+        printf("[stat] Zeit im Lesen (Netz+TLS): %ld.%02ld s, im Schreiben: %ld.%02ld s\n",
+               ticks_read / 50, (ticks_read % 50) * 2, ticks_write / 50, (ticks_write % 50) * 2);
+    }
     ret = 0;
 
 out_conn:

@@ -158,6 +158,13 @@ static long tcp_connect(const char *host, int port)
     if (s < 0)
         return -1;
 
+    /* Größerer Empfangspuffer: erlaubt ein größeres TCP-Fenster und damit
+     * mehr Daten "unterwegs" – wichtig bei Downloads über das Internet. */
+    {
+        LONG v = 65536;
+        setsockopt(s, SOL_SOCKET, SO_RCVBUF, &v, sizeof(v));
+    }
+
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_port   = htons(port);
