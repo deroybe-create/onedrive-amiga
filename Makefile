@@ -37,22 +37,26 @@ GRAPH_SRC   = $(wildcard src/graph/*.c)
 AUTH_SRC    = $(wildcard src/auth/*.c) $(GRAPH_SRC)
 LS_SRC      = src/tools/od_ls.c $(GRAPH_SRC)
 GET_SRC     = src/tools/od_get.c $(GRAPH_SRC)
+PUT_SRC     = src/tools/od_put.c $(GRAPH_SRC)
 HANDLER_SRC = $(wildcard src/handler/*.c) $(wildcard src/graph/*.c)
 
 AUTH_OBJ    = $(patsubst src/%.c,$(BUILD)/%.o,$(AUTH_SRC))
 LS_OBJ      = $(patsubst src/%.c,$(BUILD)/%.o,$(LS_SRC))
 GET_OBJ     = $(patsubst src/%.c,$(BUILD)/%.o,$(GET_SRC))
+PUT_OBJ     = $(patsubst src/%.c,$(BUILD)/%.o,$(PUT_SRC))
 HANDLER_OBJ = $(patsubst src/%.c,$(BUILD)/%.o,$(HANDLER_SRC))
 
-.PHONY: all auth ls get handler clean
+.PHONY: all auth ls get put handler clean
 
-all: auth ls get
+all: auth ls get put
 
 auth: $(BUILD)/od-auth
 
 ls: $(BUILD)/od-ls
 
 get: $(BUILD)/od-get
+
+put: $(BUILD)/od-put
 
 handler: $(BUILD)/onedrive-handler
 
@@ -63,6 +67,9 @@ $(BUILD)/od-ls: $(LS_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 $(BUILD)/od-get: $(GET_OBJ)
+	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+
+$(BUILD)/od-put: $(PUT_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
 $(BUILD)/onedrive-handler: $(HANDLER_OBJ)

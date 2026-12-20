@@ -118,3 +118,26 @@ void od_http_debug_masked(FILE *f, const char *p, int len)
             fputc(*p++, f);
     }
 }
+
+int od_urlencode_path(const char *utf8, char *out, int outsize)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    int n = 0;
+
+    for (; *utf8; utf8++) {
+        unsigned char c = (unsigned char)*utf8;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+            c == '.' || c == '~' || c == '/') {
+            if (n + 1 >= outsize) return -1;
+            out[n++] = (char)c;
+        } else {
+            if (n + 3 >= outsize) return -1;
+            out[n++] = '%';
+            out[n++] = hex[c >> 4];
+            out[n++] = hex[c & 15];
+        }
+    }
+    out[n] = 0;
+    return n;
+}

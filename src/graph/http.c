@@ -174,6 +174,7 @@ static long tcp_connect(const char *host, int port)
     {
         LONG v = 65536;
         setsockopt(s, SOL_SOCKET, SO_RCVBUF, &v, sizeof(v));
+        setsockopt(s, SOL_SOCKET, SO_SNDBUF, &v, sizeof(v));
     }
 
     memset(&addr, 0, sizeof(addr));
@@ -231,6 +232,7 @@ struct od_conn {
     char *hdr;          /* Kopfzeilen, danach evtl. schon gelesene Körperdaten */
     int   pend_pos;     /* Beginn der Körperdaten im hdr-Puffer */
     int   pend_end;
+    char  title[300];   /* für die Debug-Datei */
 };
 
 static void conn_free(struct od_conn *c)
@@ -291,15 +293,13 @@ static int tls_handshake(struct od_conn *c, const char *host)
     return 0;
 }
 
-struct od_conn *od_https_open(const char *host, const char *method, const char *path,
-                              const char *content_type, const char *body,
-                              const char *bearer)
+struct od_conn *od_https_begin(const char *host, const char *method, const char *path,
+                               const char *content_type, const char *extra_headers,
+                               long body_len, const char *bearer)
 {
     struct od_conn *c;
-    char *req = NULL, *p, *end;
-    int req_len, body_len = body ? (int)strlen(body) : 0;
-    int got = 0;
-    char val[32];
+    char *req = NULL, *p;
+    int req_len;
 
     c = calloc(1, sizeof(*c));
     if (!c)
@@ -309,6 +309,16 @@ struct od_conn *od_https_open(const char *host, const char *method, const char *
     c->hdr = malloc(HDR_MAX + 1);
     if (!c->hdr)
         goto fail;
+    /* Titel für die Debug-Datei ohne Query-Teil: Upload- und Download-
+     * Adressen tragen dort ihre vorab ausgestellte Zugangskennung. */
+    {
+        const char *q = strchr(path, '?');
+        int pl = q ? (int)(q - path) : (int)strlen(path);
+        if (pl > 200)
+            pl = 200;
+        sprintf(c->title, "%.10s https://%.60s%.*s%s", method, host, pl, path,
+                q ? "?..." : "");
+    }
 
     TRACE("connect");
     c->sock = tcp_connect(host, 443);
@@ -316,28 +326,46 @@ struct od_conn *od_https_open(const char *host, const char *method, const char *
         goto fail;
 
     /* Anfrage zusammenbauen; ein Bearer-Token kann mehrere KB lang sein */
-    req_len = 512 + (int)strlen(path) + (bearer ? (int)strlen(bearer) : 0);
+    req_len = 512 + (int)strlen(path) + (bearer ? (int)strlen(bearer) : 0)
+                  + (extra_headers ? (int)strlen(extra_headers) : 0);
     req = malloc(req_len);
     if (!req)
         goto fail;
     p = req;
     p += sprintf(p, "%s %s HTTP/1.0\r\nHost: %s\r\n"
-                    "User-Agent: onedrive-amiga/0.2 (AmigaOS)\r\n"
+                    "User-Agent: onedrive-amiga/0.3 (AmigaOS)\r\n"
                     "Accept: */*\r\n", method, path, host);
     if (bearer)
         p += sprintf(p, "Authorization: Bearer %s\r\n", bearer);
     if (content_type)
         p += sprintf(p, "Content-Type: %s\r\n", content_type);
-    if (body || strcmp(method, "GET") != 0)
-        p += sprintf(p, "Content-Length: %d\r\n", body_len);
+    if (extra_headers)
+        p += sprintf(p, "%s", extra_headers);   /* jede Zeile mit \r\n */
+    if (body_len > 0 || strcmp(method, "GET") != 0)
+        p += sprintf(p, "Content-Length: %ld\r\n", body_len);
     p += sprintf(p, "\r\n");
 
     if (ssl_write_all(c->ssl, req, (int)(p - req)) < 0)
         goto fail;
-    if (body_len && ssl_write_all(c->ssl, body, body_len) < 0)
-        goto fail;
     free(req);
-    req = NULL;
+    return c;
+
+fail:
+    if (req)
+        free(req);
+    conn_free(c);
+    return NULL;
+}
+
+int od_https_write(struct od_conn *c, const char *buf, int len)
+{
+    return ssl_write_all(c->ssl, buf, len);
+}
+
+int od_https_end(struct od_conn *c)
+{
+    char *p, *end, val[32];
+    int got = 0;
 
     /* Kopfzeilen lesen, bis die Leerzeile kommt */
     TRACE("Kopfzeilen lesen");
@@ -345,12 +373,12 @@ struct od_conn *od_https_open(const char *host, const char *method, const char *
         int r;
         if (got >= HDR_MAX) {
             printf("Kopfzeilen zu lang.\n");
-            goto fail;
+            return -1;
         }
         r = SSL_read(c->ssl, c->hdr + got, HDR_MAX - got);
         if (r <= 0) {
             printf("Verbindung vorzeitig beendet.\n");
-            goto fail;
+            return -1;
         }
         got += r;
         c->hdr[got] = 0;
@@ -364,24 +392,31 @@ struct od_conn *od_https_open(const char *host, const char *method, const char *
     end[2] = 0;                 /* Kopfteil mit letztem "\r\n" abschließen */
 
     if (strncmp(c->hdr, "HTTP/", 5) != 0)
-        goto fail;
+        return -1;
     p = strchr(c->hdr, ' ');
     c->status = p ? atoi(p + 1) : 0;
     if (od_http_header_get(c->hdr, "Content-Length", val, sizeof(val)) > 0)
         c->length = strtol(val, NULL, 10);
 
-    if (od_http_debug) {
-        char title[300];
-        sprintf(title, "%s https://%s%.200s", method, host, path);
-        debug_log(title, c->hdr, (int)strlen(c->hdr));
+    debug_log(c->title, c->hdr, (int)strlen(c->hdr));
+    return 0;
+}
+
+struct od_conn *od_https_open(const char *host, const char *method, const char *path,
+                              const char *content_type, const char *body,
+                              const char *bearer)
+{
+    long body_len = body ? (long)strlen(body) : 0;
+    struct od_conn *c = od_https_begin(host, method, path, content_type, NULL,
+                                       body_len, bearer);
+    if (!c)
+        return NULL;
+    if ((body_len && od_https_write(c, body, (int)body_len) < 0) ||
+        od_https_end(c) < 0) {
+        conn_free(c);
+        return NULL;
     }
     return c;
-
-fail:
-    if (req)
-        free(req);
-    conn_free(c);
-    return NULL;
 }
 
 int od_https_status(struct od_conn *c)      { return c->status; }

@@ -47,6 +47,19 @@ struct od_conn *od_https_open(const char *host, const char *method, const char *
                               const char *content_type, const char *body,
                               const char *bearer);
 
+/*
+ * Für Uploads in drei Schritten:
+ *   od_https_begin()  Verbindung aufbauen, Kopfzeilen senden (body_len Bytes folgen)
+ *   od_https_write()  Körper stückweise senden
+ *   od_https_end()    Antwort-Kopfzeilen lesen; danach od_https_read() wie gewohnt
+ * extra_headers: zusätzliche Kopfzeilen, jede mit "\r\n" abgeschlossen, oder NULL
+ */
+struct od_conn *od_https_begin(const char *host, const char *method, const char *path,
+                               const char *content_type, const char *extra_headers,
+                               long body_len, const char *bearer);
+int od_https_write(struct od_conn *c, const char *buf, int len);   /* 0 = ok */
+int od_https_end(struct od_conn *c);                               /* 0 = ok */
+
 int         od_https_status(struct od_conn *c);
 const char *od_https_headers(struct od_conn *c);      /* Kopfzeilen als Text */
 long        od_https_length(struct od_conn *c);       /* Content-Length oder -1 */
@@ -67,6 +80,9 @@ void od_http_debug_masked(FILE *f, const char *p, int len);
 
 /* Löst chunked-Kodierung im Puffer auf. Rückgabe: neue Länge. */
 int od_http_dechunk(char *buf, int len);
+
+/* URL-Kodierung für Pfade: wie od_urlencode, aber '/' bleibt stehen */
+int od_urlencode_path(const char *utf8, char *out, int outsize);
 
 /* URL-Kodierung für Formularfelder. Rückgabe: Länge oder -1, wenn zu lang. */
 int od_urlencode(const char *in, char *out, int outsize);

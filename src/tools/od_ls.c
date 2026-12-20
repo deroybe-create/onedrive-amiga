@@ -34,30 +34,6 @@ enum { ARG_PATH, ARG_DEBUG, ARG_COUNT };
 
 #define SELECT "?$select=name,size,folder,file&$top=" PAGE_ITEMS
 
-/* Pfad für die URL kodieren: '/' bleibt stehen, alles andere wie üblich */
-static int encode_path(const char *utf8, char *out, int outsize)
-{
-    static const char hex[] = "0123456789ABCDEF";
-    int n = 0;
-
-    for (; *utf8; utf8++) {
-        unsigned char c = (unsigned char)*utf8;
-        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
-            (c >= '0' && c <= '9') || c == '-' || c == '_' ||
-            c == '.' || c == '~' || c == '/') {
-            if (n + 1 >= outsize) return -1;
-            out[n++] = (char)c;
-        } else {
-            if (n + 3 >= outsize) return -1;
-            out[n++] = '%';
-            out[n++] = hex[c >> 4];
-            out[n++] = hex[c & 15];
-        }
-    }
-    out[n] = 0;
-    return n;
-}
-
 static void format_size(long size, char *out)
 {
     if (size < 1024)
@@ -107,7 +83,7 @@ static int list_folder(const char *amiga_path)
         while (*p == '/' || *p == ':')       /* führende Trenner ignorieren */
             p++;
         od_latin1_to_utf8(p, utf8, sizeof(utf8));
-        if (encode_path(utf8, enc, sizeof(enc)) < 0) {
+        if (od_urlencode_path(utf8, enc, sizeof(enc)) < 0) {
             printf("Pfad zu lang.\n");
             goto out;
         }

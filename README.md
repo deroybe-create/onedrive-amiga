@@ -21,7 +21,7 @@ Microsoft OneDrive als AmigaDOS-Laufwerk (`ONEDRIVE:`) für klassische Amigas mi
 ```
 src/auth/      Anmelde-Tool (Device Code Flow, Token speichern/erneuern)
 src/graph/     HTTP, JSON, Token-Verwaltung (gemeinsam genutzt)
-src/tools/     Kommandozeilen-Werkzeuge (od-ls, od-get, ...)
+src/tools/     Kommandozeilen-Werkzeuge (od-ls, od-get, od-put)
 src/handler/   DOS-Handler ONEDRIVE:
 include/       gemeinsame Header
 dist/          Mountlist, Icons, Installer
@@ -67,12 +67,24 @@ od-get Bilder/Urlaub.jpg RAM:bild.jpg  unter neuem Namen
 Die Datei wird direkt auf das Ziel geschrieben, große Dateien brauchen also
 kaum Speicher. Ctrl-C bricht ab und löscht die Teildatei.
 
+## Datei hochladen (od-put)
+
+```
+od-put RAM:bild.jpg                    in den Hauptordner
+od-put RAM:bild.jpg Bilder             in einen Ordner
+od-put RAM:bild.jpg Bilder AS=neu.jpg  unter neuem Namen
+```
+
+Eine vorhandene Datei gleichen Namens wird ersetzt. Bis 4 MB geht die Datei
+in einem Stück, größere Dateien in Teilen zu 10 MB; ein fehlgeschlagener Teil
+wird bis zu dreimal wiederholt.
+
 ## Fahrplan
 
 1. ✓ Anmelde-Tool `od-auth` (Device Code Flow, Token speichern/erneuern)
 2. ✓ `od-ls` – Ordner auflisten
 3. ✓ `od-get` – Datei herunterladen (Streaming, Umleitungen)
-4. `od-put` – Datei hochladen (kleine Dateien direkt, große in Teilen)
+4. ✓ `od-put` – Datei hochladen (kleine Dateien direkt, große in Teilen)
 5. DOS-Handler `ONEDRIVE:` – nutzbar aus Workbench, Shell und Directory Opus
 6. Einstellungsfenster: GadTools, wahlweise MUI
 
