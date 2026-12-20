@@ -131,72 +131,6 @@ int od_urlencode(const char *in, char *out, int outsize)
     return n;
 }
 
-/* Schreibt die Antwort in die Debug-Datei, kürzt dabei aber alle
- * Geheimnisse (Tokens, device_code) auf die ersten 6 Zeichen. */
-static void debug_write_masked(FILE *f, const char *p, int len)
-{
-    static const char *keys[] = {
-        "\"access_token\":\"", "\"refresh_token\":\"",
-        "\"device_code\":\"",  "\"id_token\":\"", NULL
-    };
-    const char *end = p + len;
-
-    while (p < end) {
-        int i, hit = 0;
-        for (i = 0; keys[i]; i++) {
-            int kl = (int)strlen(keys[i]);
-            if (end - p >= kl && memcmp(p, keys[i], kl) == 0) {
-                const char *v = p + kl;
-                int n = 0;
-                fwrite(p, 1, kl, f);
-                while (v < end && *v != '"') {
-                    if (n < 6)
-                        fputc(*v, f);
-                    n++;
-                    v++;
-                }
-                fprintf(f, "...[%d Zeichen entfernt]", n > 6 ? n - 6 : 0);
-                p = v;
-                hit = 1;
-                break;
-            }
-        }
-        if (!hit)
-            fputc(*p++, f);
-    }
-}
-
-/* eigene Variante, damit es mit jeder C-Bibliothek baut */
-static int ci_ncmp(const char *a, const char *b, int n)
-{
-    while (n-- > 0) {
-        char x = *a++, y = *b++;
-        if (x >= 'A' && x <= 'Z') x += 32;
-        if (y >= 'A' && y <= 'Z') y += 32;
-        if (x != y || !x)
-            return x - y;
-    }
-    return 0;
-}
-
-/* Prüft, ob die Kopfzeilen "Transfer-Encoding: chunked" enthalten
- * (Groß-/Kleinschreibung egal). */
-static int header_has_chunked(const char *hdr)
-{
-    const char *p = hdr;
-    while ((p = strchr(p, '\n')) != NULL) {
-        p++;
-        if (ci_ncmp(p, "Transfer-Encoding:", 18) == 0) {
-            const char *v = p + 18;
-            while (*v == ' ')
-                v++;
-            if (ci_ncmp(v, "chunked", 7) == 0)
-                return 1;
-        }
-    }
-    return 0;
-}
-
 static long tcp_connect(const char *host, int port)
 {
     struct hostent *he;
@@ -238,140 +172,254 @@ static int ssl_write_all(SSL *ssl, const char *buf, int len)
     return 0;
 }
 
+/* ---------- Debug-Datei ---------- */
+
+static void debug_log(const char *title, const char *data, int len)
+{
+    FILE *f;
+
+    if (!od_http_debug)
+        return;
+    f = fopen("PROGDIR:od-debug.txt", "a");
+    if (f) {
+        fprintf(f, "=== %s ===\n", title);
+        od_http_debug_masked(f, data, len);
+        fprintf(f, "\n\n");
+        fclose(f);
+    }
+    Delay(25);   /* Dateisystem Zeit zum Schreiben geben */
+}
+
+/* ---------- Verbindung ---------- */
+
+#define HDR_MAX 16384
+
+struct od_conn {
+    long  sock;
+    SSL  *ssl;
+    int   status;
+    long  length;
+    char *hdr;          /* Kopfzeilen, danach evtl. schon gelesene Körperdaten */
+    int   pend_pos;     /* Beginn der Körperdaten im hdr-Puffer */
+    int   pend_end;
+};
+
+static void conn_free(struct od_conn *c)
+{
+    if (!c)
+        return;
+    if (c->ssl) {
+        /* Kein SSL_shutdown: Bei HTTP/1.0 schließt der Server die Verbindung,
+         * ein close_notify ginge an einen toten Socket. */
+        TRACE("SSL_free");
+        SSL_free(c->ssl);
+    }
+    if (c->sock >= 0) {
+        TRACE("CloseSocket");
+        CloseSocket(c->sock);
+    }
+    if (c->hdr)
+        free(c->hdr);
+    free(c);
+}
+
+static int tls_handshake(struct od_conn *c, const char *host)
+{
+    int rc;
+
+    c->ssl = SSL_new(ssl_ctx);
+    if (!c->ssl)
+        return -1;
+    SSL_set_fd(c->ssl, (int)c->sock);
+    SSL_set_tlsext_host_name(c->ssl, host);   /* SNI */
+    /* Zertifikat muss zum Hostnamen passen */
+    X509_VERIFY_PARAM_set1_host(SSL_get0_param(c->ssl), host, 0);
+
+    TRACE("SSL_connect");
+    rc = SSL_connect(c->ssl);
+    if (rc != 1) {
+        char ebuf[256];
+        unsigned long e;
+        long vr = SSL_get_verify_result(c->ssl);
+
+        printf("TLS-Verbindung zu %s fehlgeschlagen.\n", host);
+        printf("  SSL_connect=%d, SSL_get_error=%d, errno=%d\n",
+               rc, SSL_get_error(c->ssl, rc), errno);
+        if (vr != X509_V_OK)
+            printf("  Zertifikat: %s (%ld)\n",
+                   X509_verify_cert_error_string(vr), vr);
+        while ((e = ERR_get_error()) != 0) {
+            ERR_error_string_n(e, ebuf, sizeof(ebuf));
+            printf("  %s\n", ebuf);
+        }
+        return -1;
+    }
+    return 0;
+}
+
+struct od_conn *od_https_open(const char *host, const char *method, const char *path,
+                              const char *content_type, const char *body,
+                              const char *bearer)
+{
+    struct od_conn *c;
+    char *req = NULL, *p, *end;
+    int req_len, body_len = body ? (int)strlen(body) : 0;
+    int got = 0;
+    char val[32];
+
+    c = calloc(1, sizeof(*c));
+    if (!c)
+        return NULL;
+    c->sock = -1;
+    c->length = -1;
+    c->hdr = malloc(HDR_MAX + 1);
+    if (!c->hdr)
+        goto fail;
+
+    TRACE("connect");
+    c->sock = tcp_connect(host, 443);
+    if (c->sock < 0 || tls_handshake(c, host) < 0)
+        goto fail;
+
+    /* Anfrage zusammenbauen; ein Bearer-Token kann mehrere KB lang sein */
+    req_len = 512 + (int)strlen(path) + (bearer ? (int)strlen(bearer) : 0);
+    req = malloc(req_len);
+    if (!req)
+        goto fail;
+    p = req;
+    p += sprintf(p, "%s %s HTTP/1.0\r\nHost: %s\r\n"
+                    "User-Agent: onedrive-amiga/0.2 (AmigaOS)\r\n"
+                    "Accept: */*\r\n", method, path, host);
+    if (bearer)
+        p += sprintf(p, "Authorization: Bearer %s\r\n", bearer);
+    if (content_type)
+        p += sprintf(p, "Content-Type: %s\r\n", content_type);
+    if (body || strcmp(method, "GET") != 0)
+        p += sprintf(p, "Content-Length: %d\r\n", body_len);
+    p += sprintf(p, "\r\n");
+
+    if (ssl_write_all(c->ssl, req, (int)(p - req)) < 0)
+        goto fail;
+    if (body_len && ssl_write_all(c->ssl, body, body_len) < 0)
+        goto fail;
+    free(req);
+    req = NULL;
+
+    /* Kopfzeilen lesen, bis die Leerzeile kommt */
+    TRACE("Kopfzeilen lesen");
+    for (;;) {
+        int r;
+        if (got >= HDR_MAX) {
+            printf("Kopfzeilen zu lang.\n");
+            goto fail;
+        }
+        r = SSL_read(c->ssl, c->hdr + got, HDR_MAX - got);
+        if (r <= 0) {
+            printf("Verbindung vorzeitig beendet.\n");
+            goto fail;
+        }
+        got += r;
+        c->hdr[got] = 0;
+        end = strstr(c->hdr, "\r\n\r\n");
+        if (end)
+            break;
+    }
+
+    c->pend_pos = (int)(end - c->hdr) + 4;
+    c->pend_end = got;
+    end[2] = 0;                 /* Kopfteil mit letztem "\r\n" abschließen */
+
+    if (strncmp(c->hdr, "HTTP/", 5) != 0)
+        goto fail;
+    p = strchr(c->hdr, ' ');
+    c->status = p ? atoi(p + 1) : 0;
+    if (od_http_header_get(c->hdr, "Content-Length", val, sizeof(val)) > 0)
+        c->length = strtol(val, NULL, 10);
+
+    if (od_http_debug) {
+        char title[300];
+        sprintf(title, "%s https://%s%.200s", method, host, path);
+        debug_log(title, c->hdr, (int)strlen(c->hdr));
+    }
+    return c;
+
+fail:
+    if (req)
+        free(req);
+    conn_free(c);
+    return NULL;
+}
+
+int od_https_status(struct od_conn *c)      { return c->status; }
+const char *od_https_headers(struct od_conn *c) { return c->hdr; }
+long od_https_length(struct od_conn *c)     { return c->length; }
+
+int od_https_read(struct od_conn *c, char *buf, int size)
+{
+    int r;
+
+    /* zuerst die Daten, die schon mit den Kopfzeilen kamen */
+    if (c->pend_pos < c->pend_end) {
+        int n = c->pend_end - c->pend_pos;
+        if (n > size)
+            n = size;
+        memcpy(buf, c->hdr + c->pend_pos, n);
+        c->pend_pos += n;
+        return n;
+    }
+    r = SSL_read(c->ssl, buf, size);
+    return r > 0 ? r : 0;   /* Server schließt am Ende: das ist das Dateiende */
+}
+
+void od_https_close(struct od_conn *c)
+{
+    conn_free(c);
+    TRACE("Anfrage fertig");
+}
+
+/* ---------- einfache Anfrage ---------- */
+
 int od_https_request(const char *host, const char *method, const char *path,
                      const char *content_type, const char *body,
                      const char *bearer,
                      char *resp, int resp_size, int *status)
 {
-    long sock;
-    SSL *ssl = NULL;
-    char *hdr = NULL;
-    int hdr_len, body_len = body ? (int)strlen(body) : 0;
+    struct od_conn *c;
     int total = 0, ret = -1;
-    char *p;
 
     *status = 0;
     resp[0] = 0;
 
-    TRACE("connect");
-    sock = tcp_connect(host, 443);
-    if (sock < 0)
+    c = od_https_open(host, method, path, content_type, body, bearer);
+    if (!c)
         return -1;
-
-    ssl = SSL_new(ssl_ctx);
-    if (!ssl)
-        goto out;
-    SSL_set_fd(ssl, (int)sock);
-    SSL_set_tlsext_host_name(ssl, host);   /* SNI */
-    /* Zertifikat muss zum Hostnamen passen */
-    X509_VERIFY_PARAM_set1_host(SSL_get0_param(ssl), host, 0);
-
-    TRACE("SSL_connect");
-    {
-        int rc = SSL_connect(ssl);
-        if (rc != 1) {
-            char ebuf[256];
-            unsigned long e;
-            long vr = SSL_get_verify_result(ssl);
-
-            printf("TLS-Verbindung zu %s fehlgeschlagen.\n", host);
-            printf("  SSL_connect=%d, SSL_get_error=%d, errno=%d\n",
-                   rc, SSL_get_error(ssl, rc), errno);
-            if (vr != X509_V_OK)
-                printf("  Zertifikat: %s (%ld)\n",
-                       X509_verify_cert_error_string(vr), vr);
-            while ((e = ERR_get_error()) != 0) {
-                ERR_error_string_n(e, ebuf, sizeof(ebuf));
-                printf("  %s\n", ebuf);
-            }
-            goto out;
-        }
-    }
-
-    /* Kopfzeilen zusammenbauen; ein Bearer-Token kann mehrere KB lang sein */
-    hdr_len = 512 + (int)strlen(path) + (bearer ? (int)strlen(bearer) : 0);
-    hdr = malloc(hdr_len);
-    if (!hdr)
-        goto out;
-
-    p = hdr;
-    p += sprintf(p, "%s %s HTTP/1.0\r\nHost: %s\r\n"
-                    "User-Agent: onedrive-amiga/0.1 (AmigaOS)\r\n"
-                    "Accept: application/json\r\n", method, path, host);
-    if (bearer)
-        p += sprintf(p, "Authorization: Bearer %s\r\n", bearer);
-    if (content_type)
-        p += sprintf(p, "Content-Type: %s\r\n", content_type);
-    if (body || strcmp(method, "POST") == 0)
-        p += sprintf(p, "Content-Length: %d\r\n", body_len);
-    p += sprintf(p, "\r\n");
-
-    if (ssl_write_all(ssl, hdr, (int)(p - hdr)) < 0)
-        goto out;
-    if (body_len && ssl_write_all(ssl, body, body_len) < 0)
-        goto out;
+    *status = c->status;
 
     TRACE("Antwort lesen");
-    /* Antwort komplett lesen, bis der Server die Verbindung schließt */
     for (;;) {
         int r;
         if (total >= resp_size - 1) {
             printf("Antwort zu gro\337 f\374r den Puffer (%d Bytes).\n", resp_size);
             goto out;
         }
-        r = SSL_read(ssl, resp + total, resp_size - 1 - total);
+        r = od_https_read(c, resp + total, resp_size - 1 - total);
         if (r <= 0)
             break;
         total += r;
     }
     resp[total] = 0;
 
+    if (od_http_is_chunked(c->hdr))
+        total = od_http_dechunk(resp, total);
+
     if (od_http_debug) {
-        FILE *f = fopen("PROGDIR:od-debug.txt", "a");
-        if (f) {
-            fprintf(f, "=== %s https://%s%s (%d Bytes) ===\n", method, host, path, total);
-            debug_write_masked(f, resp, total);
-            fprintf(f, "\n\n");
-            fclose(f);
-        }
-        printf("[debug] %d Bytes empfangen, gespeichert in PROGDIR:od-debug.txt\n", total);
+        debug_log("Antwortk\366rper", resp, total);
+        printf("[debug] Status %d, %d Bytes\n", c->status, total);
         fflush(stdout);
-        Delay(50);   /* Dateisystem Zeit zum Schreiben geben */
     }
-
-    /* Statuszeile "HTTP/1.x 200 OK" auswerten */
-    if (strncmp(resp, "HTTP/", 5) != 0)
-        goto out;
-    p = strchr(resp, ' ');
-    if (p)
-        *status = atoi(p + 1);
-
-    /* Kopfzeilen abschneiden, nur den Körper zurückgeben */
-    p = strstr(resp, "\r\n\r\n");
-    if (!p)
-        goto out;
-    {
-        int chunked;
-        *p = 0;                      /* Kopfteil kurz abschließen */
-        chunked = header_has_chunked(resp);
-        p += 4;
-        ret = total - (int)(p - resp);
-        memmove(resp, p, ret + 1);
-        if (chunked)
-            ret = od_http_dechunk(resp, ret);
-    }
+    ret = total;
 
 out:
-    if (hdr)
-        free(hdr);
-    if (ssl) {
-        /* Kein SSL_shutdown: Bei HTTP/1.0 hat der Server die Verbindung
-         * schon geschlossen, ein close_notify ginge an einen toten Socket. */
-        TRACE("SSL_free");
-        SSL_free(ssl);
-    }
-    TRACE("CloseSocket");
-    CloseSocket(sock);
-    TRACE("Anfrage fertig");
+    od_https_close(c);
     return ret;
 }

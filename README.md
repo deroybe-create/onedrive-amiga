@@ -21,7 +21,7 @@ Microsoft OneDrive als AmigaDOS-Laufwerk (`ONEDRIVE:`) für klassische Amigas mi
 ```
 src/auth/      Anmelde-Tool (Device Code Flow, Token speichern/erneuern)
 src/graph/     HTTP, JSON, Token-Verwaltung (gemeinsam genutzt)
-src/tools/     kleine Kommandozeilen-Werkzeuge (od-ls, ...)
+src/tools/     Kommandozeilen-Werkzeuge (od-ls, od-get, ...)
 src/handler/   DOS-Handler ONEDRIVE:
 include/       gemeinsame Header
 dist/          Mountlist, Icons, Installer
@@ -55,6 +55,17 @@ od-ls Dokumente/Amiga    Unterordner
 ```
 
 Ein abgelaufenes Token wird automatisch erneuert.
+
+## Datei herunterladen (od-get)
+
+```
+od-get Bilder/Urlaub.jpg               ins aktuelle Verzeichnis
+od-get Bilder/Urlaub.jpg RAM:          in einen Ordner
+od-get Bilder/Urlaub.jpg RAM:bild.jpg  unter neuem Namen
+```
+
+Die Datei wird direkt auf das Ziel geschrieben, große Dateien brauchen also
+kaum Speicher. Ctrl-C bricht ab und löscht die Teildatei.
 
 ## Fahrplan
 
