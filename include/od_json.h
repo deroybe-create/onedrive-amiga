@@ -31,4 +31,10 @@ int od_json_get_object(const char *json, const char *key, char *out, int outsize
 /* ISO-8859-1 (Amiga) nach UTF-8 */
 void od_latin1_to_utf8(const char *in, char *out, int outsize);
 
+/* 64-Bit-Zahl lesen (Dateigrößen, Speicherplatz). 0 = ok */
+int od_json_get_ll(const char *json, const char *key, long long *out);
+
+/* Zerlegte Zeichen in UTF-8 zusammensetzen ("U"+U+0308 -> "Ü"), Ergebnis UTF-8 */
+void od_utf8_compose(const char *in, char *out, int outsize);
+
 #endif

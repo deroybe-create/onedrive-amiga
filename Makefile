@@ -8,6 +8,8 @@
 #   make COMPILER=vbcc NDK=/opt/amiga/NDK3.2 AMISSL=/opt/amiga/AmiSSL
 
 COMPILER  ?= gcc
+# Header von filesysbox (https://github.com/salass00/filesysbox, Ordner include/)
+FILESYSBOX ?= third_party/filesysbox
 TOOLCHAIN ?= /mnt/fiorebuild/NEXUS_IP/Toolchain/current
 AMISSL    ?=
 NDK       ?=
@@ -38,17 +40,27 @@ AUTH_SRC    = $(wildcard src/auth/*.c) $(GRAPH_SRC)
 LS_SRC      = src/tools/od_ls.c $(GRAPH_SRC)
 GET_SRC     = src/tools/od_get.c $(GRAPH_SRC)
 PUT_SRC     = src/tools/od_put.c $(GRAPH_SRC)
-HANDLER_SRC = $(wildcard src/handler/*.c) $(wildcard src/graph/*.c)
+# Handler: start.c muss als erstes gelinkt werden (Einstiegspunkt)
+HANDLER_SRC = src/handler/start.c src/handler/main.c src/handler/support.c $(GRAPH_SRC)
 
 AUTH_OBJ    = $(patsubst src/%.c,$(BUILD)/%.o,$(AUTH_SRC))
 LS_OBJ      = $(patsubst src/%.c,$(BUILD)/%.o,$(LS_SRC))
 GET_OBJ     = $(patsubst src/%.c,$(BUILD)/%.o,$(GET_SRC))
 PUT_OBJ     = $(patsubst src/%.c,$(BUILD)/%.o,$(PUT_SRC))
-HANDLER_OBJ = $(patsubst src/%.c,$(BUILD)/%.o,$(HANDLER_SRC))
+HANDLER_OBJ = $(patsubst src/%.c,$(BUILD)/h/%.o,$(HANDLER_SRC))
 
-.PHONY: all auth ls get put handler clean
+# Der Handler läuft ohne Startroutine der C-Bibliothek: kein printf->puts-Umbau,
+# eigene Speicher- und Ausgabefunktionen (support.c)
+HCFLAGS  = $(CFLAGS) -fno-builtin-printf -fno-builtin-puts -fno-builtin-putchar \
+           -fno-builtin-malloc -fno-builtin-free -fno-builtin-calloc \
+           -I$(FILESYSBOX)/include
+HLDFLAGS = -noixemul -nostartfiles -m68020 -s
 
-all: auth ls get put
+.PHONY: all tools auth ls get put handler clean fbxcheck
+
+all: tools handler
+
+tools: auth ls get put
 
 auth: $(BUILD)/od-auth
 
@@ -72,9 +84,24 @@ $(BUILD)/od-get: $(GET_OBJ)
 $(BUILD)/od-put: $(PUT_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
 
+fbxcheck:
+	@if [ ! -f "$(FILESYSBOX)/include/libraries/filesysbox.h" ]; then \
+	  echo "*** filesysbox-Header fehlen in $(FILESYSBOX)/include"; \
+	  echo "*** z. B.: git clone https://github.com/salass00/filesysbox third_party/filesysbox"; \
+	  echo "*** oder:  make FILESYSBOX=/pfad/zum/filesysbox"; exit 1; fi
+
+$(HANDLER_OBJ): | fbxcheck
+
 $(BUILD)/onedrive-handler: $(HANDLER_OBJ)
-	@if [ -z "$(wildcard src/handler/*.c)" ]; then echo "Noch keine Quellen in src/handler/"; exit 1; fi
-	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
+	$(CC) $(HLDFLAGS) -o $@ $^
+
+$(BUILD)/h/handler/start.o: src/handler/start.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HCFLAGS) -fno-toplevel-reorder -c -o $@ $<
+
+$(BUILD)/h/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(HCFLAGS) -c -o $@ $<
 
 $(BUILD)/%.o: src/%.c
 	@mkdir -p $(dir $@)

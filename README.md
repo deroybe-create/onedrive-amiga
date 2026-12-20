@@ -20,11 +20,11 @@ Microsoft OneDrive als AmigaDOS-Laufwerk (`ONEDRIVE:`) für klassische Amigas mi
 
 ```
 src/auth/      Anmelde-Tool (Device Code Flow, Token speichern/erneuern)
-src/graph/     HTTP, JSON, Token-Verwaltung (gemeinsam genutzt)
+src/graph/     HTTP, JSON, Token, OneDrive-Operationen (gemeinsam genutzt)
 src/tools/     Kommandozeilen-Werkzeuge (od-ls, od-get, od-put)
-src/handler/   DOS-Handler ONEDRIVE:
+src/handler/   DOS-Handler ONEDRIVE: (filesysbox)
 include/       gemeinsame Header
-dist/          Mountlist, Icons, Installer
+dist/          Mountlist (ONEDRIVE), später Icons und Installer
 ```
 
 ## Bauen
@@ -79,13 +79,59 @@ Eine vorhandene Datei gleichen Namens wird ersetzt. Bis 4 MB geht die Datei
 in einem Stück, größere Dateien in Teilen zu 10 MB; ein fehlgeschlagener Teil
 wird bis zu dreimal wiederholt.
 
+## Laufwerk ONEDRIVE: (Handler)
+
+OneDrive erscheint als normales Laufwerk – in der Workbench, in der Shell und in
+Directory Opus.
+
+**Voraussetzungen:** TCP/IP-Stack, AmiSSL 5,
+[filesysbox.library](https://aminet.net/package/util/libs/filesysbox.m68k-amigaos)
+ab V54, und einmal `od-auth` zum Anmelden.
+
+**Installation:**
+
+```
+Copy onedrive-handler L:
+Copy dist/ONEDRIVE DEVS:DOSDrivers/
+Mount ONEDRIVE:
+```
+
+**Bauen:** Der Handler braucht die Header von filesysbox:
+
+```
+git clone https://github.com/salass00/filesysbox third_party/filesysbox
+make handler
+```
+
+(oder `make FILESYSBOX=/pfad/zum/filesysbox`)
+
+**So arbeitet er:**
+
+- Ordnerinhalte werden 15 Sekunden zwischengespeichert. Änderungen, die man
+  an einem anderen Gerät macht, erscheinen also mit kurzer Verzögerung.
+- Lesen: Die Datei wird ab der gewünschten Stelle gestreamt, nicht vorab
+  komplett geladen.
+- Schreiben: Die Daten landen zuerst in einer Zwischendatei in `T:` und werden
+  beim Schließen hochgeladen. `T:` braucht also so viel Platz wie die größte
+  Datei, die man schreibt. Schlägt das Hochladen fehl, bleibt die Zwischendatei
+  erhalten und ein Fenster nennt ihren Namen.
+- Gelöschte Dateien landen im Papierkorb von OneDrive und lassen sich dort
+  wiederherstellen.
+- Schutzbits, Kommentare und frei gesetzte Datumsangaben speichert OneDrive
+  nicht; sie werden ohne Fehlermeldung ignoriert.
+- Während eine große Datei hoch- oder heruntergeladen wird, wartet das Laufwerk,
+  bis das fertig ist.
+
+**Fehlersuche:** In der Mountlist `Startup = "VOLUME=OneDrive DEBUG"` setzen,
+dann schreibt der Handler nach `T:onedrive-handler.log`.
+
 ## Fahrplan
 
 1. ✓ Anmelde-Tool `od-auth` (Device Code Flow, Token speichern/erneuern)
 2. ✓ `od-ls` – Ordner auflisten
 3. ✓ `od-get` – Datei herunterladen (Streaming, Umleitungen)
 4. ✓ `od-put` – Datei hochladen (kleine Dateien direkt, große in Teilen)
-5. DOS-Handler `ONEDRIVE:` – nutzbar aus Workbench, Shell und Directory Opus
+5. DOS-Handler `ONEDRIVE:` – nutzbar aus Workbench, Shell und Directory Opus (erste Version, wird getestet)
 6. Einstellungsfenster: GadTools, wahlweise MUI
 
 Zielsystem: AmigaOS 3.1 oder neuer, 68020+.

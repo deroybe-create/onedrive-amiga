@@ -311,3 +311,59 @@ int od_json_get_object(const char *json, const char *key, char *out, int outsize
     out[p - start] = 0;
     return (int)(p - start);
 }
+
+int od_json_get_ll(const char *json, const char *key, long long *out)
+{
+    const char *p = find_value(json, key);
+    long long v = 0;
+    int neg = 0, digits = 0;
+
+    if (!p)
+        return -1;
+    if (*p == '"')
+        p++;
+    if (*p == '-') {
+        neg = 1;
+        p++;
+    }
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10 + (*p++ - '0');
+        digits++;
+    }
+    if (!digits)
+        return -1;
+    *out = neg ? -v : v;
+    return 0;
+}
+
+void od_utf8_compose(const char *in, char *out, int outsize)
+{
+    /* Wie od_utf8_to_latin1, aber das Ergebnis bleibt UTF-8: zerlegte
+     * Zeichen ("U" + U+0308) werden zu einem Zeichen ("Ü") zusammengesetzt,
+     * soweit es dafür ein Latin-1-Zeichen gibt. Alles andere bleibt, wie es ist. */
+    const unsigned char *p = (const unsigned char *)in;
+    int n = 0, last_ascii = -1;
+
+    while (*p) {
+        if (p[0] == 0xCC || p[0] == 0xCD) {          /* U+0300..U+037F */
+            unsigned long mark = ((unsigned long)(p[0] & 0x1F) << 6) | (p[1] & 0x3F);
+            if ((p[1] & 0xC0) == 0x80 && mark <= 0x36F && last_ascii >= 0) {
+                int c = compose_latin1((unsigned char)out[last_ascii], mark);
+                if (c >= 0 && n + 1 < outsize) {
+                    /* ASCII-Buchstabe durch 2-Byte-UTF-8 ersetzen */
+                    out[last_ascii]     = (char)(0xC0 | (c >> 6));
+                    out[last_ascii + 1] = (char)(0x80 | (c & 0x3F));
+                    n = last_ascii + 2;
+                    last_ascii = -1;
+                    p += 2;
+                    continue;
+                }
+            }
+        }
+        if (n + 1 >= outsize)
+            break;
+        last_ascii = (*p < 0x80) ? n : -1;
+        out[n++] = (char)*p++;
+    }
+    out[n] = 0;
+}

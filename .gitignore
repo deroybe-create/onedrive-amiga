@@ -15,3 +15,6 @@ onedrive-handler
 *.bak
 *~
 .DS_Store
+
+# fremde Header (filesysbox) werden nicht mit eingecheckt
+third_party/

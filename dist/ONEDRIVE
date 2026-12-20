@@ -1,0 +1,18 @@
+/* Mountlist für onedrive-amiga
+ *
+ * Kopieren nach DEVS:DOSDrivers/ONEDRIVE (mit Icon) oder einbinden mit
+ *   Mount ONEDRIVE: FROM <diese Datei>
+ *
+ * Voraussetzungen: TCP/IP-Stack, AmiSSL 5, filesysbox.library (V54),
+ * vorher einmal in der Shell "od-auth" zum Anmelden.
+ *
+ * Startup-Optionen:
+ *   VOLUME=<Name>   Name des Laufwerks auf der Workbench (Standard: OneDrive)
+ *   DEBUG           Protokoll nach T:onedrive-handler.log
+ */
+Handler   = L:onedrive-handler
+StackSize = 65536
+Priority  = 5
+GlobVec   = -1
+Activate  = 1
+Startup   = "VOLUME=OneDrive"

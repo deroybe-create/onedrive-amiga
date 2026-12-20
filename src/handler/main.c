@@ -1,0 +1,1048 @@
+/*
+ * main.c – OneDrive als AmigaDOS-Laufwerk (über filesysbox.library)
+ *
+ * filesysbox übernimmt die DOS-Pakete und ruft für jede Dateioperation eine
+ * der Funktionen unten auf (FUSE-Stil). Pfade kommen als UTF-8, beginnend
+ * mit "/". Fehler werden als negative errno-Werte zurückgegeben.
+ *
+ * Aufbau:
+ *   - Ordner-Cache: Inhalt der zuletzt benutzten Ordner, einige Sekunden gültig.
+ *     Workbench und Directory Opus fragen sehr oft nach (z. B. für jede
+ *     .info-Datei); ohne Cache wäre jede Frage eine Internet-Anfrage.
+ *   - Lesen: eine offene Download-Verbindung je Datei; springt das Programm
+ *     an eine andere Stelle, wird ab dort neu angefordert (HTTP-Range).
+ *   - Schreiben: in eine Zwischendatei in T:, beim Schließen hochladen.
+ */
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <errno.h>
+
+#include <exec/types.h>
+#include <exec/memory.h>
+#include <dos/dos.h>
+#include <dos/dosextens.h>
+#include <dos/rdargs.h>
+#include <intuition/intuition.h>
+#include <proto/exec.h>
+#include <proto/dos.h>
+#include <proto/intuition.h>
+
+#include <libraries/filesysbox.h>
+#include <proto/filesysbox.h>
+
+#include "od_config.h"
+#include "od_http.h"
+#include "od_json.h"
+#include "od_token.h"
+#include "od_drive.h"
+
+extern int od_handler_log;
+extern int od_log(const char *fmt, ...);
+
+struct Library *FileSysBoxBase;
+struct IntuitionBase *IntuitionBase;
+struct fuse_context *_fuse_context_;
+
+#define ID_ONEDRIVE   0x4F445256      /* 'ODRV' */
+
+#define CACHE_DIRS    8               /* so viele Ordner merken */
+#define CACHE_SECS    15              /* so lange gilt ein Ordnerinhalt */
+#define QUOTA_SECS    60
+#define CHUNK_READ    32768
+#define MAX_PATH_LEN  1024
+
+#define TEMPLATE "VOLUME/K,DEBUG/S"
+enum { ARG_VOLUME, ARG_DEBUG, ARG_COUNT };
+
+/* ---------- Hilfen ---------- */
+
+static long now_secs(void)
+{
+    struct DateStamp ds;
+    DateStamp(&ds);
+    return ds.ds_Days * 86400L + ds.ds_Minute * 60L + ds.ds_Tick / TICKS_PER_SECOND;
+}
+
+static void request(const char *text)
+{
+    struct EasyStruct es;
+
+    if (!IntuitionBase)
+        return;
+    es.es_StructSize   = sizeof(es);
+    es.es_Flags        = 0;
+    es.es_Title        = (UBYTE *)"OneDrive";
+    es.es_TextFormat   = (UBYTE *)text;
+    es.es_GadgetFormat = (UBYTE *)"OK";
+    EasyRequestArgs(NULL, &es, NULL, NULL);
+}
+
+/* Vergleich ohne Groß-/Kleinschreibung, auch für ä/Ä usw. in UTF-8 */
+static int name_equal(const char *a, const char *b)
+{
+    for (;;) {
+        unsigned char x = (unsigned char)*a, y = (unsigned char)*b;
+        if (x >= 'A' && x <= 'Z') x += 32;
+        if (y >= 'A' && y <= 'Z') y += 32;
+        /* Latin-1-Großbuchstaben in UTF-8: C3 80..9E (ohne × = C3 97) */
+        if (x == 0xC3 && y == 0xC3) {
+            unsigned char x2 = (unsigned char)a[1], y2 = (unsigned char)b[1];
+            if (x2 >= 0x80 && x2 <= 0x9E && x2 != 0x97) x2 += 0x20;
+            if (y2 >= 0x80 && y2 <= 0x9E && y2 != 0x97) y2 += 0x20;
+            if (x2 != y2)
+                return 0;
+            a += 2;
+            b += 2;
+            continue;
+        }
+        if (x != y)
+            return 0;
+        if (!x)
+            return 1;
+        a++;
+        b++;
+    }
+}
+
+/* "/a/b/c" -> parent "/a/b", name "c" */
+static void split_path(const char *path, char *parent, const char **name)
+{
+    const char *slash = strrchr(path, '/');
+    int len = slash ? (int)(slash - path) : 0;
+
+    if (len <= 0) {
+        strcpy(parent, "/");
+    } else {
+        memcpy(parent, path, len);
+        parent[len] = 0;
+    }
+    *name = slash ? slash + 1 : path;
+}
+
+/* ---------- Ordner-Cache ---------- */
+
+struct centry {
+    char     *id;
+    char     *name;       /* Originalname aus OneDrive (UTF-8) */
+    char     *nfc;        /* zusammengesetzt, so wie ihn der Amiga sieht */
+    long long size;
+    long      mtime;
+    long      children;
+    int       is_dir;
+};
+
+struct cdir {
+    char           path[MAX_PATH_LEN];
+    char           id[OD_ID_MAX];
+    struct centry *e;
+    int            n, cap;
+    long           stamp;
+};
+
+static struct cdir *cache[CACHE_DIRS];
+
+static void cdir_free(struct cdir *d)
+{
+    int i;
+    if (!d)
+        return;
+    for (i = 0; i < d->n; i++) {
+        free(d->e[i].id);
+        free(d->e[i].name);
+        free(d->e[i].nfc);
+    }
+    free(d->e);
+    free(d);
+}
+
+static void cache_flush(void)
+{
+    int i;
+    for (i = 0; i < CACHE_DIRS; i++) {
+        cdir_free(cache[i]);
+        cache[i] = NULL;
+    }
+}
+
+static void cache_invalidate(const char *path)
+{
+    int i;
+    for (i = 0; i < CACHE_DIRS; i++) {
+        if (cache[i] && name_equal(cache[i]->path, path)) {
+            cdir_free(cache[i]);
+            cache[i] = NULL;
+        }
+    }
+}
+
+static int collect(void *ud, const struct od_item *it)
+{
+    struct cdir *d = ud;
+    struct centry *c;
+    char nfc[256];
+
+    if (d->n == d->cap) {
+        int nc = d->cap ? d->cap * 2 : 64;
+        struct centry *ne = realloc(d->e, nc * sizeof(*ne));
+        if (!ne)
+            return 1;
+        d->e = ne;
+        d->cap = nc;
+    }
+    od_utf8_compose(it->name, nfc, sizeof(nfc));
+    c = &d->e[d->n];
+    c->id   = strdup(it->id);
+    c->name = strdup(it->name);
+    c->nfc  = strdup(nfc);
+    if (!c->id || !c->name || !c->nfc) {
+        free(c->id);
+        free(c->name);
+        free(c->nfc);
+        return 1;
+    }
+    c->size     = it->size;
+    c->mtime    = it->mtime;
+    c->children = it->child_count;
+    c->is_dir   = it->is_dir;
+    d->n++;
+    return 0;
+}
+
+static struct centry *find_entry(const char *path, struct cdir **dir_out);
+
+/* Ordnerinhalt holen (aus dem Cache oder von OneDrive) */
+static struct cdir *get_dir(const char *path)
+{
+    struct cdir *d;
+    const char *id;
+    long t = now_secs();
+    int i, slot = 0, r;
+
+    for (i = 0; i < CACHE_DIRS; i++) {
+        if (cache[i] && name_equal(cache[i]->path, path)) {
+            if (t - cache[i]->stamp <= CACHE_SECS && t >= cache[i]->stamp)
+                return cache[i];
+            cdir_free(cache[i]);
+            cache[i] = NULL;
+        }
+    }
+
+    if (strcmp(path, "/") == 0)
+        id = "root";
+    else {
+        struct centry *e = find_entry(path, NULL);
+        if (!e || !e->is_dir)
+            return NULL;
+        id = e->id;
+    }
+
+    d = calloc(1, sizeof(*d));
+    if (!d)
+        return NULL;
+    strncpy(d->path, path, sizeof(d->path) - 1);
+    strncpy(d->id, id, sizeof(d->id) - 1);
+    d->stamp = t;
+
+    r = od_drive_list(d->id, collect, d);
+    if (r != 0) {
+        od_log("Ordner %s: Liste fehlgeschlagen (%d)\n", path, r);
+        cdir_free(d);
+        return NULL;
+    }
+
+    /* freien oder ältesten Platz nehmen */
+    for (i = 0; i < CACHE_DIRS; i++) {
+        if (!cache[i]) {
+            slot = i;
+            break;
+        }
+        if (cache[i]->stamp < cache[slot]->stamp)
+            slot = i;
+    }
+    cdir_free(cache[slot]);
+    cache[slot] = d;
+    return d;
+}
+
+/* Eintrag zu einem Pfad suchen (nicht für "/") */
+static struct centry *find_entry(const char *path, struct cdir **dir_out)
+{
+    char parent[MAX_PATH_LEN];
+    const char *name;
+    struct cdir *d;
+    int i;
+
+    if ((int)strlen(path) >= MAX_PATH_LEN)
+        return NULL;
+    split_path(path, parent, &name);
+    d = get_dir(parent);
+    if (!d)
+        return NULL;
+    if (dir_out)
+        *dir_out = d;
+    for (i = 0; i < d->n; i++)
+        if (name_equal(d->e[i].nfc, name))
+            return &d->e[i];
+    return NULL;
+}
+
+/* ---------- offene Dateien ---------- */
+
+struct ofile {
+    struct ofile   *next;
+    char            path[MAX_PATH_LEN];
+    char            id[OD_ID_MAX];       /* leer bei neu angelegten Dateien */
+    char            name[256];           /* Originalname, falls vorhanden */
+    long long       size;
+    int             writing, dirty;
+    BPTR            tmp;
+    char            tmpname[48];
+    /* Lesen */
+    char            dl_host[256];
+    char           *dl_path;
+    struct od_conn *conn;
+    long long       conn_pos;
+};
+
+static struct ofile *open_files;
+static ULONG tmp_counter;
+
+static struct ofile *find_open(const char *path)
+{
+    struct ofile *f;
+    for (f = open_files; f; f = f->next)
+        if (f->writing && name_equal(f->path, path))
+            return f;
+    return NULL;
+}
+
+static void ofile_unlink(struct ofile *f)
+{
+    struct ofile **pp;
+    for (pp = &open_files; *pp; pp = &(*pp)->next)
+        if (*pp == f) {
+            *pp = f->next;
+            return;
+        }
+}
+
+static void ofile_free(struct ofile *f)
+{
+    if (f->conn)
+        od_https_close(f->conn);
+    if (f->tmp) {
+        Close(f->tmp);
+        DeleteFile((STRPTR)f->tmpname);
+    }
+    free(f->dl_path);
+    free(f);
+}
+
+static struct ofile *ofile_new(const char *path)
+{
+    struct ofile *f = calloc(1, sizeof(*f));
+    if (!f)
+        return NULL;
+    strncpy(f->path, path, sizeof(f->path) - 1);
+    f->next = open_files;
+    open_files = f;
+    return f;
+}
+
+static int open_tmp(struct ofile *f)
+{
+    sprintf(f->tmpname, "T:onedrive-%08lx.tmp", (unsigned long)++tmp_counter);
+    f->tmp = Open((STRPTR)f->tmpname, MODE_NEWFILE);
+    if (!f->tmp)
+        return -1;
+    Close(f->tmp);
+    f->tmp = Open((STRPTR)f->tmpname, MODE_READWRITE);
+    return f->tmp ? 0 : -1;
+}
+
+/* Lese-Verbindung ab Position "pos" öffnen */
+static int open_stream(struct ofile *f, long long pos)
+{
+    char range[64];
+    int attempt;
+
+    if (f->conn) {
+        od_https_close(f->conn);
+        f->conn = NULL;
+    }
+    sprintf(range, "Range: bytes=%ld-\r\n", (long)pos);
+
+    for (attempt = 0; attempt < 2; attempt++) {
+        int st;
+
+        if (!f->dl_path) {
+            f->dl_path = malloc(4096);
+            if (!f->dl_path ||
+                od_drive_download_url(f->id, f->dl_host, sizeof(f->dl_host),
+                                      f->dl_path, 4096) != 0) {
+                free(f->dl_path);
+                f->dl_path = NULL;
+                return -EIO;
+            }
+        }
+        f->conn = od_https_begin(f->dl_host, "GET", f->dl_path, NULL, range, 0, NULL);
+        if (f->conn && od_https_end(f->conn) == 0) {
+            st = od_https_status(f->conn);
+            if (st == 206 || (st == 200 && pos == 0)) {
+                f->conn_pos = pos;
+                return 0;
+            }
+            if (st == 416)
+                return -EINVAL;
+        }
+        /* Adresse abgelaufen oder Verbindung kaputt: neu holen und noch einmal */
+        if (f->conn) {
+            od_https_close(f->conn);
+            f->conn = NULL;
+        }
+        free(f->dl_path);
+        f->dl_path = NULL;
+    }
+    return -EIO;
+}
+
+/* ganze Datei in die Zwischendatei laden (für Ändern einer vorhandenen Datei) */
+static int fetch_to_tmp(struct ofile *f)
+{
+    char *buf;
+    long long done = 0;
+    int r;
+
+    if (f->size == 0)
+        return 0;
+    buf = malloc(CHUNK_READ);
+    if (!buf)
+        return -ENOMEM;
+    r = open_stream(f, 0);
+    while (r == 0 && done < f->size) {
+        int n = od_https_read(f->conn, buf, CHUNK_READ);
+        if (n <= 0) {
+            r = -EIO;
+            break;
+        }
+        if (Write(f->tmp, buf, n) != n) {
+            r = -EIO;
+            break;
+        }
+        done += n;
+    }
+    free(buf);
+    if (f->conn) {
+        od_https_close(f->conn);
+        f->conn = NULL;
+    }
+    return r;
+}
+
+/* Zwischendatei hochladen */
+static int upload_tmp(struct ofile *f)
+{
+    static char parent[MAX_PATH_LEN], enc[3200], target[3400];
+    static char pid[OD_ID_MAX];
+    const char *name;
+    struct centry *pe;
+    long size;
+    int r;
+
+    split_path(f->path, parent, &name);
+    if (strcmp(parent, "/") == 0)
+        strcpy(pid, "root");
+    else {
+        pe = find_entry(parent, NULL);
+        if (!pe || !pe->is_dir)
+            return -ENOENT;
+        strncpy(pid, pe->id, sizeof(pid) - 1);
+        pid[sizeof(pid) - 1] = 0;
+    }
+    /* vorhandenen Originalnamen behalten (z. B. zerlegte Umlaute) */
+    if (f->name[0])
+        name = f->name;
+    if (od_urlencode_path(name, enc, sizeof(enc)) < 0)
+        return -ENAMETOOLONG;
+    sprintf(target, "/v1.0/me/drive/items/%.60s:/%s:", pid, enc);
+
+    Seek(f->tmp, 0, OFFSET_END);
+    size = Seek(f->tmp, 0, OFFSET_BEGINNING);
+    if (size < 0)
+        return -EIO;
+
+    r = od_drive_upload(f->tmp, size, target, NULL, NULL);
+    cache_invalidate(parent);
+    return r == 0 ? 0 : -EIO;
+}
+
+/* ---------- Dateisystem-Funktionen ---------- */
+
+static void fill_stat(struct fbx_stat *st, int is_dir, long long size, long mtime)
+{
+    memset(st, 0, sizeof(*st));
+    st->st_mode  = is_dir ? (S_IFDIR | 0755) : (S_IFREG | 0644);
+    st->st_nlink = 1;
+    st->st_size  = is_dir ? 0 : size;
+    st->st_mtime = mtime;
+    st->st_atime = mtime;
+    st->st_ctime = mtime;
+    st->st_blksize = 4096;
+    st->st_blocks  = (st->st_size + 511) / 512;
+}
+
+static int od_getattr(const char *path, struct fbx_stat *st)
+{
+    struct ofile *f;
+    struct centry *e;
+
+    if (strcmp(path, "/") == 0) {
+        fill_stat(st, 1, 0, 0);
+        return 0;
+    }
+    f = find_open(path);
+    if (f) {
+        long size;
+        Seek(f->tmp, 0, OFFSET_END);
+        size = Seek(f->tmp, 0, OFFSET_CURRENT);
+        fill_stat(st, 0, size, now_secs());
+        return 0;
+    }
+    e = find_entry(path, NULL);
+    if (!e)
+        return -ENOENT;
+    fill_stat(st, e->is_dir, e->size, e->mtime);
+    return 0;
+}
+
+static int od_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
+                      fbx_off_t offset, struct fuse_file_info *fi)
+{
+    struct cdir *d = get_dir(path);
+    struct fbx_stat st;
+    int i;
+
+    (void)offset;
+    (void)fi;
+    if (!d)
+        return -ENOENT;
+    for (i = 0; i < d->n; i++) {
+        fill_stat(&st, d->e[i].is_dir, d->e[i].size, d->e[i].mtime);
+        if (filler(buf, d->e[i].nfc, &st, 0))
+            break;
+    }
+    return 0;
+}
+
+static int od_open(const char *path, struct fuse_file_info *fi)
+{
+    struct centry *e = find_entry(path, NULL);
+    struct ofile *f;
+    int r;
+
+    if (!e)
+        return -ENOENT;
+    if (e->is_dir)
+        return -EISDIR;
+
+    f = ofile_new(path);
+    if (!f)
+        return -ENOMEM;
+    strncpy(f->id, e->id, sizeof(f->id) - 1);
+    strncpy(f->name, e->name, sizeof(f->name) - 1);
+    f->size = e->size;
+
+    if ((fi->flags & O_ACCMODE) != O_RDONLY) {
+        f->writing = 1;
+        if (open_tmp(f) < 0) {
+            ofile_unlink(f);
+            ofile_free(f);
+            return -EIO;
+        }
+        if (fi->flags & O_TRUNC)
+            f->dirty = 1;
+        else if ((r = fetch_to_tmp(f)) < 0) {
+            ofile_unlink(f);
+            ofile_free(f);
+            return r;
+        }
+    }
+    fi->fh = (IPTR)f;
+    return 0;
+}
+
+static int od_create(const char *path, mode_t mode, struct fuse_file_info *fi)
+{
+    char parent[MAX_PATH_LEN];
+    const char *name;
+    struct centry *e;
+    struct ofile *f;
+
+    (void)mode;
+    split_path(path, parent, &name);
+    if (strcmp(parent, "/") != 0) {
+        struct centry *pe = find_entry(parent, NULL);
+        if (!pe || !pe->is_dir)
+            return -ENOENT;
+    }
+
+    f = ofile_new(path);
+    if (!f)
+        return -ENOMEM;
+    e = find_entry(path, NULL);         /* gibt es die Datei schon? */
+    if (e) {
+        strncpy(f->id, e->id, sizeof(f->id) - 1);
+        strncpy(f->name, e->name, sizeof(f->name) - 1);
+    }
+    f->writing = 1;
+    f->dirty = 1;
+    if (open_tmp(f) < 0) {
+        ofile_unlink(f);
+        ofile_free(f);
+        return -EIO;
+    }
+    fi->fh = (IPTR)f;
+    return 0;
+}
+
+static int od_read(const char *path, char *buf, size_t size, fbx_off_t offset,
+                   struct fuse_file_info *fi)
+{
+    struct ofile *f = (struct ofile *)(IPTR)fi->fh;
+    size_t done = 0;
+    int r, retried = 0;
+
+    (void)path;
+    if (!f)
+        return -EINVAL;
+
+    if (f->writing) {
+        LONG n;
+        if (Seek(f->tmp, (LONG)offset, OFFSET_BEGINNING) < 0)
+            return -EIO;
+        n = Read(f->tmp, buf, size);
+        return n < 0 ? -EIO : (int)n;
+    }
+
+    if (offset >= f->size)
+        return 0;
+    if ((long long)size > f->size - offset)
+        size = (size_t)(f->size - offset);
+
+    if (!f->conn || f->conn_pos != offset) {
+        r = open_stream(f, offset);
+        if (r < 0)
+            return r;
+    }
+    while (done < size) {
+        int n = od_https_read(f->conn, buf + done, (int)(size - done));
+        if (n <= 0) {
+            /* Verbindung unterwegs verloren: einmal ab hier neu öffnen */
+            if (retried++ || open_stream(f, offset + done) < 0)
+                break;
+            continue;
+        }
+        done += n;
+        f->conn_pos += n;
+    }
+    return done ? (int)done : -EIO;
+}
+
+static int od_write(const char *path, const char *buf, size_t size, fbx_off_t offset,
+                    struct fuse_file_info *fi)
+{
+    struct ofile *f = (struct ofile *)(IPTR)fi->fh;
+    LONG n;
+
+    (void)path;
+    if (!f || !f->writing)
+        return -EBADF;
+    if (Seek(f->tmp, (LONG)offset, OFFSET_BEGINNING) < 0)
+        return -EIO;
+    n = Write(f->tmp, (APTR)buf, size);
+    if (n != (LONG)size)
+        return -ENOSPC;            /* T: voll */
+    f->dirty = 1;
+    return (int)n;
+}
+
+static int od_ftruncate(const char *path, fbx_off_t size, struct fuse_file_info *fi)
+{
+    struct ofile *f = (struct ofile *)(IPTR)fi->fh;
+
+    (void)path;
+    if (!f || !f->writing)
+        return -EBADF;
+    if (SetFileSize(f->tmp, (LONG)size, OFFSET_BEGINNING) < 0)
+        return -EIO;
+    f->dirty = 1;
+    return 0;
+}
+
+static int od_truncate(const char *path, fbx_off_t size)
+{
+    struct fuse_file_info fi;
+    struct ofile *f;
+    int r;
+
+    f = find_open(path);
+    if (f) {
+        memset(&fi, 0, sizeof(fi));
+        fi.fh = (IPTR)f;
+        return od_ftruncate(path, size, &fi);
+    }
+    /* Datei ist nicht offen: kurz öffnen, kürzen, hochladen */
+    memset(&fi, 0, sizeof(fi));
+    fi.flags = size == 0 ? (O_RDWR | O_TRUNC) : O_RDWR;
+    r = od_open(path, &fi);
+    if (r < 0)
+        return r;
+    f = (struct ofile *)(IPTR)fi.fh;
+    if (size != 0)
+        od_ftruncate(path, size, &fi);
+    f->dirty = 1;
+    r = upload_tmp(f);
+    ofile_unlink(f);
+    ofile_free(f);
+    return r;
+}
+
+static int od_release(const char *path, struct fuse_file_info *fi)
+{
+    struct ofile *f = (struct ofile *)(IPTR)fi->fh;
+    int r = 0;
+
+    (void)path;
+    if (!f)
+        return 0;
+    if (f->writing && f->dirty) {
+        r = upload_tmp(f);
+        if (r < 0) {
+            /* Zwischendatei behalten, damit nichts verloren geht */
+            char msg[600];
+            Close(f->tmp);
+            f->tmp = 0;
+            sprintf(msg, "Hochladen fehlgeschlagen:\n%.200s\n\n"
+                         "Die Daten liegen noch in\n%s", f->path, f->tmpname);
+            request(msg);
+        }
+    }
+    ofile_unlink(f);
+    ofile_free(f);
+    fi->fh = 0;
+    return r;
+}
+
+static int od_unlink(const char *path)
+{
+    char parent[MAX_PATH_LEN];
+    const char *name;
+    struct centry *e = find_entry(path, NULL);
+    int r;
+
+    if (!e)
+        return -ENOENT;
+    if (e->is_dir)
+        return -EISDIR;
+    r = od_drive_delete(e->id);
+    split_path(path, parent, &name);
+    cache_invalidate(parent);
+    return r == 0 ? 0 : (r == 404 ? -ENOENT : -EIO);
+}
+
+static int od_rmdir(const char *path)
+{
+    char parent[MAX_PATH_LEN];
+    const char *name;
+    struct centry *e = find_entry(path, NULL);
+    struct cdir *d;
+    char id[OD_ID_MAX];
+    int r;
+
+    if (!e)
+        return -ENOENT;
+    if (!e->is_dir)
+        return -ENOTDIR;
+    strncpy(id, e->id, sizeof(id) - 1);
+    id[sizeof(id) - 1] = 0;
+    /* OneDrive würde einen vollen Ordner samt Inhalt löschen –
+     * AmigaDOS erwartet dagegen, dass nur leere Ordner gelöscht werden. */
+    d = get_dir(path);
+    if (!d)
+        return -EIO;
+    if (d->n > 0)
+        return -ENOTEMPTY;
+    r = od_drive_delete(id);
+    cache_invalidate(path);
+    split_path(path, parent, &name);
+    cache_invalidate(parent);
+    return r == 0 ? 0 : (r == 404 ? -ENOENT : -EIO);
+}
+
+static int od_mkdir(const char *path, mode_t mode)
+{
+    char parent[MAX_PATH_LEN], pid[OD_ID_MAX];
+    const char *name;
+    int r;
+
+    (void)mode;
+    split_path(path, parent, &name);
+    if (strcmp(parent, "/") == 0)
+        strcpy(pid, "root");
+    else {
+        struct centry *pe = find_entry(parent, NULL);
+        if (!pe || !pe->is_dir)
+            return -ENOENT;
+        /* kopieren: der nächste Cache-Zugriff darf den Eintrag verdrängen */
+        strncpy(pid, pe->id, sizeof(pid) - 1);
+        pid[sizeof(pid) - 1] = 0;
+    }
+    if (find_entry(path, NULL))
+        return -EEXIST;
+    r = od_drive_mkdir(pid, name, NULL);
+    cache_invalidate(parent);
+    if (r == 0)
+        return 0;
+    return r == 409 ? -EEXIST : -EIO;
+}
+
+static int od_rename(const char *from, const char *to)
+{
+    char pfrom[MAX_PATH_LEN], pto[MAX_PATH_LEN], id[OD_ID_MAX], pid[OD_ID_MAX];
+    const char *nfrom, *nto;
+    struct centry *e;
+    int r, same_parent;
+
+    split_path(from, pfrom, &nfrom);
+    split_path(to, pto, &nto);
+    e = find_entry(from, NULL);
+    if (!e)
+        return -ENOENT;
+    strncpy(id, e->id, sizeof(id) - 1);
+    id[sizeof(id) - 1] = 0;
+
+    if (find_entry(to, NULL) && !name_equal(from, to))
+        return -EEXIST;
+
+    same_parent = name_equal(pfrom, pto);
+    if (!same_parent) {
+        if (strcmp(pto, "/") == 0)
+            strcpy(pid, "root");
+        else {
+            struct centry *pe = find_entry(pto, NULL);
+            if (!pe || !pe->is_dir)
+                return -ENOENT;
+            strncpy(pid, pe->id, sizeof(pid) - 1);
+            pid[sizeof(pid) - 1] = 0;
+        }
+    }
+    r = od_drive_rename(id, nto, same_parent ? NULL : pid);
+    /* Pfade im Cache stimmen nicht mehr, auch nicht für Unterordner */
+    cache_flush();
+    if (r == 0)
+        return 0;
+    return r == 409 ? -EEXIST : (r == 404 ? -ENOENT : -EIO);
+}
+
+static long long q_total, q_free;
+static long q_stamp;
+
+static int od_statfs(const char *path, struct statvfs *sfs)
+{
+    long t = now_secs();
+
+    (void)path;
+    if (!q_stamp || t - q_stamp > QUOTA_SECS || t < q_stamp) {
+        long long total, used, remaining;
+        if (od_drive_quota(&total, &used, &remaining) == 0) {
+            q_total = total;
+            q_free  = remaining;
+        }
+        q_stamp = t;
+    }
+    memset(sfs, 0, sizeof(*sfs));
+    sfs->f_bsize   = 4096;
+    sfs->f_frsize  = 4096;
+    sfs->f_blocks  = q_total / 4096;
+    sfs->f_bfree   = q_free / 4096;
+    sfs->f_bavail  = q_free / 4096;
+    sfs->f_namemax = 255;
+    return 0;
+}
+
+/* OneDrive kennt keine Amiga-Schutzbits und kein frei setzbares Datum:
+ * so tun, als ob es geklappt hätte, damit Kopierprogramme nicht abbrechen. */
+static int od_utimens(const char *path, const struct timespec tv[2])
+{
+    (void)path;
+    (void)tv;
+    return 0;
+}
+
+static int od_chmod(const char *path, mode_t mode)
+{
+    (void)path;
+    (void)mode;
+    return 0;
+}
+
+/* ---------- Start und Ende ---------- */
+
+struct mount_data {
+    LONG args[ARG_COUNT];
+    struct RDArgs *rda;
+    char volume[32];
+    int  net_ok, token_ok;
+};
+
+static struct mount_data md;
+
+static void *od_init(struct fuse_conn_info *conn)
+{
+    strncpy(conn->volume_name, md.volume, CONN_VOLUME_NAME_BYTES - 1);
+
+    if (od_token_init() < 0)
+        return &md;
+    if (od_net_open() == 0)
+        md.net_ok = 1;
+    else
+        request("Netzwerk oder AmiSSL nicht verf\374gbar.\n"
+                "Bitte TCP/IP-Stack starten und AmiSSL 5 installieren.");
+    if (od_token_load() == 0)
+        md.token_ok = 1;
+    else
+        request("Nicht bei OneDrive angemeldet.\n"
+                "Bitte in der Shell zuerst od-auth starten.");
+    return &md;
+}
+
+static void od_destroy(void *data)
+{
+    (void)data;
+    while (open_files) {
+        struct ofile *f = open_files;
+        open_files = f->next;
+        ofile_free(f);
+    }
+    cache_flush();
+    if (md.net_ok)
+        od_net_close();
+    od_token_free();
+}
+
+static struct fuse_operations od_ops = {
+    .init      = od_init,
+    .destroy   = od_destroy,
+    .statfs    = od_statfs,
+    .getattr   = od_getattr,
+    .readdir   = od_readdir,
+    .open      = od_open,
+    .create    = od_create,
+    .read      = od_read,
+    .write     = od_write,
+    .release   = od_release,
+    .truncate  = od_truncate,
+    .ftruncate = od_ftruncate,
+    .unlink    = od_unlink,
+    .rmdir     = od_rmdir,
+    .mkdir     = od_mkdir,
+    .rename    = od_rename,
+    .utimens   = od_utimens,
+    .chmod     = od_chmod,
+};
+
+/* Startup-Zeile aus der Mountlist lesen (BCPL-String im DeviceNode) */
+static struct RDArgs *read_startup(const char *startup)
+{
+    struct RDArgs *rda;
+    char *buf;
+    int len = (int)strlen(startup);
+
+    buf = malloc(len + 2);
+    if (!buf)
+        return NULL;
+    strcpy(buf, startup);
+    /* Anführungszeichen außen entfernen: Startup = "VOLUME=OneDrive" */
+    if (len >= 2 && buf[0] == '"' && buf[len - 1] == '"') {
+        memmove(buf, buf + 1, len - 2);
+        len -= 2;
+    }
+    buf[len] = '\n';
+    buf[len + 1] = 0;
+
+    rda = AllocDosObject(DOS_RDARGS, NULL);
+    if (rda) {
+        rda->RDA_Source.CS_Buffer = (STRPTR)buf;
+        rda->RDA_Source.CS_Length = len + 1;
+        rda->RDA_Flags = RDAF_NOPROMPT;
+        if (!ReadArgs((STRPTR)TEMPLATE, md.args, rda)) {
+            FreeDosObject(DOS_RDARGS, rda);
+            rda = NULL;
+        }
+    }
+    /* buf muss bis FreeArgs gültig bleiben (ReadArgs zeigt hinein) */
+    return rda;
+}
+
+int od_handler_main(struct DosPacket *pkt)
+{
+    struct DeviceNode *dn = (struct DeviceNode *)BADDR(pkt->dp_Arg3);
+    struct FbxFS *fs = NULL;
+    struct TagItem tags[4];
+    const char *startup = "";
+
+    memset(&md, 0, sizeof(md));
+    strcpy(md.volume, "OneDrive");
+
+    if (dn->dn_Startup) {
+        UBYTE *b = (UBYTE *)BADDR(dn->dn_Startup);
+        /* Startup ist ein BCPL-String: Längenbyte, dann Text */
+        static char sbuf[256];
+        int l = b[0];
+        memcpy(sbuf, b + 1, l);
+        sbuf[l] = 0;
+        startup = sbuf;
+        dn->dn_Startup = 0;
+    }
+    md.rda = read_startup(startup);
+    if (md.args[ARG_VOLUME])
+        strncpy(md.volume, (const char *)md.args[ARG_VOLUME], sizeof(md.volume) - 1);
+    if (md.args[ARG_DEBUG])
+        od_handler_log = 1;
+    od_log("onedrive-handler startet, Volume %s\n", md.volume);
+
+    IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 37);
+
+    FileSysBoxBase = OpenLibrary((STRPTR)"filesysbox.library", 54);
+    if (!FileSysBoxBase) {
+        request("filesysbox.library (V54) fehlt.\n"
+                "Bitte aus dem Aminet installieren:\n"
+                "util/libs/filesysbox.m68k-amigaos.lha");
+        ReplyPkt(pkt, DOSFALSE, ERROR_INVALID_RESIDENT_LIBRARY);
+        goto out;
+    }
+
+    tags[0].ti_Tag = FBXT_FSFLAGS;     tags[0].ti_Data = FBXF_ENABLE_UTF8_NAMES | FBXF_USE_FILL_DIR_STAT;
+    tags[1].ti_Tag = FBXT_DOSTYPE;     tags[1].ti_Data = ID_ONEDRIVE;
+    tags[2].ti_Tag = FBXT_GET_CONTEXT; tags[2].ti_Data = (IPTR)&_fuse_context_;
+    tags[3].ti_Tag = TAG_END;          tags[3].ti_Data = 0;
+
+    /* FbxSetupFS beantwortet die Startnachricht selbst */
+    fs = FbxSetupFS(pkt->dp_Link, tags, &od_ops, sizeof(od_ops), &md);
+    if (fs) {
+        FbxEventLoop(fs);
+        FbxCleanupFS(fs);
+    }
+
+out:
+    if (FileSysBoxBase)
+        CloseLibrary(FileSysBoxBase);
+    if (IntuitionBase)
+        CloseLibrary((struct Library *)IntuitionBase);
+    if (md.rda) {
+        FreeArgs(md.rda);
+        FreeDosObject(DOS_RDARGS, md.rda);
+    }
+    return fs ? RETURN_OK : RETURN_FAIL;
+}
