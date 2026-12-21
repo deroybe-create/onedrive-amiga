@@ -92,7 +92,7 @@ ab V54, und einmal `od-auth` zum Anmelden.
 
 ```
 Copy onedrive-handler L:
-Copy dist/ONEDRIVE DEVS:DOSDrivers/
+Copy dist/ONEDRIVE SYS:Storage/DOSDrivers/
 Mount ONEDRIVE:
 ```
 

@@ -41,9 +41,12 @@ int od_start(void)
         return RETURN_OK;
     }
 
-    od_mark("1 startup");
+    /* Erst die Startnachricht abholen! Jeder DOS-Aufruf (auch das Protokoll)
+     * wartet auf eine Antwort an genau diesem Port und würde sonst die
+     * Startnachricht für seine Antwort halten. */
     WaitPort(&me->pr_MsgPort);
     msg = GetMsg(&me->pr_MsgPort);
+    od_mark("1 startup");
     if (msg && msg->mn_Node.ln_Name)
         rc = od_handler_main((struct DosPacket *)msg->mn_Node.ln_Name);
     else if (msg) {
