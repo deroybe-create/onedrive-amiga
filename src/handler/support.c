@@ -124,7 +124,8 @@ int printf(const char *fmt, ...)
     return n;
 }
 
-/* Falls der Compiler printf("...\n") doch zu puts()/putchar() umbaut
+/* Falls der Compiler printf("...\n") doch zu puts() umbaut
+ * (putchar ist in libnix eine Inline-Funktion und wird hier nicht benutzt)
  * (der Handler wird mit -fno-builtin-printf gebaut, aber sicher ist sicher) */
 int puts(const char *s)
 {
@@ -133,14 +134,6 @@ int puts(const char *s)
         log_write("\n", 1);
     }
     return 0;
-}
-
-int putchar(int c)
-{
-    char ch = (char)c;
-    if (od_handler_log)
-        log_write(&ch, 1);
-    return c;
 }
 
 /* Kein Ctrl-C-Abbruch durch die C-Bibliothek */
