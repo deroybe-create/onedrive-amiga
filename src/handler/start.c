@@ -1,8 +1,9 @@
 /*
  * start.c – Einstiegspunkt des Handlers
  *
- * Muss als ERSTE Objektdatei gelinkt werden: DOS springt an den Anfang des
- * Programms. Hier gibt es keine Startroutine der C-Bibliothek, daher werden
+ * Muss als ERSTE Objektdatei gelinkt werden, und startup() muss das Erste
+ * in dieser Datei sein: DOS springt an den Anfang des Programms.
+ * Prüfen: in build/onedrive-handler.map muss "startup" bei 0x00000000 stehen. Hier gibt es keine Startroutine der C-Bibliothek, daher werden
  * SysBase und DOSBase selbst gesetzt und die Startnachricht von DOS selbst
  * abgeholt.
  */
@@ -19,7 +20,10 @@ struct DosLibrary *DOSBase;
 extern int od_handler_main(struct DosPacket *pkt);
 extern void od_mark(const char *text);
 
-static const char version[] = "$VER: onedrive-handler 0.1 (20.12.2026)";
+/* Versionstext: nicht const (landet damit im Datenbereich statt im Code)
+ * und hinter startup(). Stünde er vorn im Code, würde DOS ihn als
+ * Befehle ausführen. */
+static char version[];
 
 int startup(void)
 {
@@ -55,3 +59,5 @@ int startup(void)
     CloseLibrary((struct Library *)DOSBase);
     return rc;
 }
+
+static char version[] = "$VER: onedrive-handler 0.1 (21.12.2026)";
