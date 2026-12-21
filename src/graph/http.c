@@ -40,8 +40,15 @@ int od_tls_chacha_only = 0;
 
 /* Im DEBUG-Modus jeden Schritt sofort ausgeben und kurz warten,
  * damit bei einem Systemstillstand der letzte Schritt sichtbar bleibt. */
+#ifdef OD_HANDLER
+/* Im Handler gibt es kein stdout: keine Trace-Ausgabe, keine Debug-Datei */
+#define FLUSH_OUT()  do { } while (0)
+#define TRACE(msg)   do { } while (0)
+#else
+#define FLUSH_OUT()  fflush(stdout)
 #define TRACE(msg) do { if (od_http_debug) { printf("[trace] %s\n", msg); \
-                        fflush(stdout); Delay(10); } } while (0)
+                        FLUSH_OUT(); Delay(10); } } while (0)
+#endif
 
 static SSL_CTX *ssl_ctx = NULL;
 static int amissl_open = 0;
@@ -206,6 +213,9 @@ static int ssl_write_all(SSL *ssl, const char *buf, int len)
 
 static void debug_log(const char *title, const char *data, int len)
 {
+#ifdef OD_HANDLER
+    (void)title; (void)data; (void)len;
+#else
     FILE *f;
 
     if (!od_http_debug)
@@ -218,6 +228,7 @@ static void debug_log(const char *title, const char *data, int len)
         fclose(f);
     }
     Delay(25);   /* Dateisystem Zeit zum Schreiben geben */
+#endif
 }
 
 /* ---------- Verbindung ---------- */
@@ -288,7 +299,7 @@ static int tls_handshake(struct od_conn *c, const char *host)
     if (od_http_debug) {
         printf("[trace] %s, %s\n", SSL_get_version(c->ssl),
                SSL_CIPHER_get_name(SSL_get_current_cipher(c->ssl)));
-        fflush(stdout);
+        FLUSH_OUT();
     }
     return 0;
 }
@@ -484,7 +495,7 @@ int od_https_request(const char *host, const char *method, const char *path,
     if (od_http_debug) {
         debug_log("Antwortk\366rper", resp, total);
         printf("[debug] Status %d, %d Bytes\n", c->status, total);
-        fflush(stdout);
+        FLUSH_OUT();
     }
     ret = total;
 

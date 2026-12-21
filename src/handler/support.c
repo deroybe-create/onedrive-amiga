@@ -136,5 +136,14 @@ int puts(const char *s)
     return 0;
 }
 
+/* Wird von Teilen der C-Bibliothek verlangt, im Handler aber nie aufgerufen.
+ * Falls doch: anhalten statt ins Leere zu springen. */
+void exit(int code)
+{
+    (void)code;
+    for (;;)
+        Wait(0);
+}
+
 /* Kein Ctrl-C-Abbruch durch die C-Bibliothek */
 void __chkabort(void) { }

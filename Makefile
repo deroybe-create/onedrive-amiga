@@ -51,7 +51,7 @@ HANDLER_OBJ = $(patsubst src/%.c,$(BUILD)/h/%.o,$(HANDLER_SRC))
 
 # Der Handler läuft ohne Startroutine der C-Bibliothek: kein printf->puts-Umbau,
 # eigene Speicher- und Ausgabefunktionen (support.c)
-HCFLAGS  = $(CFLAGS) -fno-builtin-printf -fno-builtin-puts -fno-builtin-putchar \
+HCFLAGS  = $(CFLAGS) -DOD_HANDLER -fno-builtin-printf -fno-builtin-puts -fno-builtin-putchar \
            -fno-builtin-malloc -fno-builtin-free -fno-builtin-calloc \
            -I$(FILESYSBOX)/include
 HLDFLAGS = -noixemul -nostartfiles -m68020 -s

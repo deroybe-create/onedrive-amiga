@@ -78,6 +78,7 @@ int od_http_parse_url(const char *url, char *host, int hostsize,
     return 0;
 }
 
+#ifndef OD_HANDLER
 /* Schreibt Daten in die Debug-Datei, kürzt dabei aber alle Geheimnisse
  * (Tokens, device_code, vorab angemeldete Download-Adressen) auf 6 Zeichen. */
 void od_http_debug_masked(FILE *f, const char *p, int len)
@@ -118,6 +119,7 @@ void od_http_debug_masked(FILE *f, const char *p, int len)
             fputc(*p++, f);
     }
 }
+#endif
 
 int od_urlencode_path(const char *utf8, char *out, int outsize)
 {

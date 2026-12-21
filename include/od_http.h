@@ -76,7 +76,9 @@ int od_http_is_chunked(const char *hdr);
 int od_http_parse_url(const char *url, char *host, int hostsize,
                       char *path, int pathsize);
 
+#ifndef OD_HANDLER
 void od_http_debug_masked(FILE *f, const char *p, int len);
+#endif
 
 /* Löst chunked-Kodierung im Puffer auf. Rückgabe: neue Länge. */
 int od_http_dechunk(char *buf, int len);
