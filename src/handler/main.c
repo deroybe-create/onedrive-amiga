@@ -49,13 +49,14 @@ struct fuse_context *_fuse_context_;
 #define ID_ONEDRIVE   0x4F445256      /* 'ODRV' */
 
 #define CACHE_DIRS    8               /* so viele Ordner merken */
-#define CACHE_SECS    30              /* so lange gilt ein Ordnerinhalt */
+#define CACHE_SECS_DEFAULT 120        /* so lange gilt ein Ordnerinhalt */
+static long cache_secs = CACHE_SECS_DEFAULT;
 #define QUOTA_SECS    60
 #define CHUNK_READ    32768
 #define MAX_PATH_LEN  1024
 
-#define TEMPLATE "VOLUME/K,DEBUG/S"
-enum { ARG_VOLUME, ARG_DEBUG, ARG_COUNT };
+#define TEMPLATE "VOLUME/K,CACHE/K/N,DEBUG/S"
+enum { ARG_VOLUME, ARG_CACHE, ARG_DEBUG, ARG_COUNT };
 
 /* ---------- Hilfen ---------- */
 
@@ -223,7 +224,7 @@ static struct cdir *get_dir(const char *path)
 
     for (i = 0; i < CACHE_DIRS; i++) {
         if (cache[i] && name_equal(cache[i]->path, path)) {
-            if (t - cache[i]->stamp <= CACHE_SECS && t >= cache[i]->stamp)
+            if (t - cache[i]->stamp <= cache_secs && t >= cache[i]->stamp)
                 return cache[i];
             cdir_free(cache[i]);
             cache[i] = NULL;
@@ -494,11 +495,12 @@ static int upload_tmp(struct ofile *f)
  * Workbench (DefIcons), Datatypes und Dateimanager öffnen Dateien oft nur,
  * um die ersten Bytes zu lesen und den Typ zu erkennen. Jedes Mal eine neue
  * Verbindung zu OneDrive wäre sehr langsam. Deshalb merken wir uns die
- * ersten 16 KB der zuletzt gelesenen Dateien und dazu die Download-Adresse.
+ * ersten 2 KB von bis zu 1024 Dateien (höchstens gut 2 MB) und dazu die
+ * Download-Adresse. Liest ein Programm weiter, geht es über die Verbindung weiter.
  */
 
-#define HC_MAX     48
-#define HC_BYTES   16384
+#define HC_MAX     1024         /* so viele Dateianfänge merken (genug für große Ordner) */
+#define HC_BYTES   2048         /* Typ-Erkennung liest nur die ersten Bytes */
 #define HC_URLSECS 600          /* Download-Adressen 10 Minuten wiederverwenden */
 
 struct hcache {
@@ -508,7 +510,7 @@ struct hcache {
     int       len;              /* so viele Bytes vom Anfang liegen in data */
     char     *data;
     long      stamp;
-    char      dl_host[256];
+    char     *dl_host;
     char     *dl_path;
     long      dl_stamp;
 };
@@ -525,6 +527,7 @@ static struct hcache *hc_find(const struct ofile *f)
             /* Datei hat sich geändert: Eintrag verwerfen */
             free(hcache[i].data);
             free(hcache[i].dl_path);
+            free(hcache[i].dl_host);
             memset(&hcache[i], 0, sizeof(hcache[i]));
             return NULL;
         }
@@ -544,6 +547,7 @@ static struct hcache *hc_new(const struct ofile *f)
     }
     free(hcache[slot].data);
     free(hcache[slot].dl_path);
+    free(hcache[slot].dl_host);
     memset(&hcache[slot], 0, sizeof(hcache[slot]));
     strncpy(hcache[slot].id, f->id, OD_ID_MAX - 1);
     hcache[slot].size  = f->size;
@@ -558,6 +562,7 @@ static void hc_flush(void)
     for (i = 0; i < HC_MAX; i++) {
         free(hcache[i].data);
         free(hcache[i].dl_path);
+        free(hcache[i].dl_host);
         memset(&hcache[i], 0, sizeof(hcache[i]));
     }
 }
@@ -567,11 +572,12 @@ static void hc_get_url(struct ofile *f)
 {
     struct hcache *h = hc_find(f);
     long t = now_secs();
-    if (!h || !h->dl_path || f->dl_path || t - h->dl_stamp > HC_URLSECS || t < h->dl_stamp)
+    if (!h || !h->dl_path || !h->dl_host || f->dl_path ||
+        t - h->dl_stamp > HC_URLSECS || t < h->dl_stamp)
         return;
     f->dl_path = strdup(h->dl_path);
     if (f->dl_path)
-        strcpy(f->dl_host, h->dl_host);
+        strncpy(f->dl_host, h->dl_host, sizeof(f->dl_host) - 1);
 }
 
 static void hc_put_url(struct ofile *f)
@@ -582,8 +588,9 @@ static void hc_put_url(struct ofile *f)
     if (!f->dl_path || (h->dl_path && strcmp(h->dl_path, f->dl_path) == 0))
         return;
     free(h->dl_path);
+    free(h->dl_host);
     h->dl_path = strdup(f->dl_path);
-    strcpy(h->dl_host, f->dl_host);
+    h->dl_host = strdup(f->dl_host);
     h->dl_stamp = now_secs();
 }
 
@@ -1224,7 +1231,9 @@ int od_handler_main(struct DosPacket *pkt)
         strncpy(md.volume, (const char *)md.args[ARG_VOLUME], sizeof(md.volume) - 1);
     if (md.args[ARG_DEBUG])
         od_handler_log = 1;
-    od_log("onedrive-handler startet, Volume %s\n", md.volume);
+    if (md.args[ARG_CACHE] && *(LONG *)md.args[ARG_CACHE] >= 0)
+        cache_secs = *(LONG *)md.args[ARG_CACHE];
+    od_log("onedrive-handler startet, Volume %s, Ordner-Cache %ld s\n", md.volume, cache_secs);
 
     IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 37);
 

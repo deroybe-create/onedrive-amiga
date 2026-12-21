@@ -107,10 +107,11 @@ make handler
 
 **So arbeitet er:**
 
-- Ordnerinhalte werden 30 Sekunden zwischengespeichert. Änderungen, die man
-  an einem anderen Gerät macht, erscheinen also mit kurzer Verzögerung.
+- Ordnerinhalte werden 2 Minuten zwischengespeichert (`CACHE=<Sekunden>` in der
+  Mountlist). Änderungen, die man an einem anderen Gerät macht, erscheinen also
+  mit etwas Verzögerung; eigene Änderungen vom Amiga sofort.
 - Lesen: Die Datei wird ab der gewünschten Stelle gestreamt, nicht vorab
-  komplett geladen. Die ersten 16 KB der zuletzt gelesenen Dateien werden
+  komplett geladen. Die ersten 2 KB von bis zu 1024 Dateien werden
   gemerkt, damit das Erkennen des Dateityps (Workbench, Datatypes) schnell geht.
 - Eine vorhandene Datei wird erst dann komplett geholt, wenn wirklich in sie
   geschrieben wird – nicht schon beim Öffnen.

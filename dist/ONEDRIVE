@@ -11,6 +11,7 @@
  *
  * Startup-Optionen:
  *   VOLUME=<Name>   Name des Laufwerks auf der Workbench (Standard: OneDrive)
+ *   CACHE=<Sek.>    wie lange ein Ordnerinhalt gilt (Standard: 120)
  *   DEBUG           Protokoll nach T:onedrive-handler.log
  */
 Handler   = L:onedrive-handler
