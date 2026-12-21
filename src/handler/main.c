@@ -22,6 +22,7 @@
 #include <exec/memory.h>
 #include <dos/dos.h>
 #include <dos/dosextens.h>
+#include <dos/filehandler.h>   /* struct DeviceNode */
 #include <dos/rdargs.h>
 #include <intuition/intuition.h>
 #include <proto/exec.h>
