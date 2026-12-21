@@ -40,6 +40,7 @@
 
 extern int od_handler_log;
 extern int od_log(const char *fmt, ...);
+extern void od_mark(const char *text);
 
 struct Library *FileSysBoxBase;
 struct IntuitionBase *IntuitionBase;
@@ -497,6 +498,12 @@ static int od_getattr(const char *path, struct fbx_stat *st)
 {
     struct ofile *f;
     struct centry *e;
+    static int first = 1;
+
+    if (first) {
+        first = 0;
+        od_mark("12 erstes getattr");
+    }
 
     if (strcmp(path, "/") == 0) {
         fill_stat(st, 1, 0, 0);
@@ -903,18 +910,23 @@ static void *od_init(struct fuse_conn_info *conn)
 {
     strncpy(conn->volume_name, md.volume, CONN_VOLUME_NAME_BYTES - 1);
 
+    od_mark("6 init: Anfang");
     if (od_token_init() < 0)
         return &md;
+    od_mark("7 init: Token-Puffer ok");
     if (od_net_open() == 0)
         md.net_ok = 1;
+    od_mark(md.net_ok ? "8 init: Netz/AmiSSL ok" : "8 init: Netz/AmiSSL FEHLER");
     else
         request("Netzwerk oder AmiSSL nicht verf\374gbar.\n"
                 "Bitte TCP/IP-Stack starten und AmiSSL 5 installieren.");
     if (od_token_load() == 0)
         md.token_ok = 1;
+    od_mark(md.token_ok ? "9 init: Token geladen" : "9 init: kein Token");
     else
         request("Nicht bei OneDrive angemeldet.\n"
                 "Bitte in der Shell zuerst od-auth starten.");
+    od_mark("10 init: fertig");
     return &md;
 }
 
@@ -993,6 +1005,7 @@ int od_handler_main(struct DosPacket *pkt)
     struct TagItem tags[4];
     const char *startup = "";
 
+    od_mark("2 od_handler_main");
     memset(&md, 0, sizeof(md));
     strcpy(md.volume, "OneDrive");
 
@@ -1006,7 +1019,9 @@ int od_handler_main(struct DosPacket *pkt)
         startup = sbuf;
         dn->dn_Startup = 0;
     }
+    od_mark("3 Startup-Zeile gelesen");
     md.rda = read_startup(startup);
+    od_mark(md.rda ? "3b ReadArgs ok" : "3b ReadArgs fehlgeschlagen");
     if (md.args[ARG_VOLUME])
         strncpy(md.volume, (const char *)md.args[ARG_VOLUME], sizeof(md.volume) - 1);
     if (md.args[ARG_DEBUG])
@@ -1016,6 +1031,7 @@ int od_handler_main(struct DosPacket *pkt)
     IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 37);
 
     FileSysBoxBase = OpenLibrary((STRPTR)"filesysbox.library", 54);
+    od_mark(FileSysBoxBase ? "4 filesysbox ok" : "4 filesysbox FEHLT");
     if (!FileSysBoxBase) {
         request("filesysbox.library (V54) fehlt.\n"
                 "Bitte aus dem Aminet installieren:\n"
@@ -1030,7 +1046,9 @@ int od_handler_main(struct DosPacket *pkt)
     tags[3].ti_Tag = TAG_END;          tags[3].ti_Data = 0;
 
     /* FbxSetupFS beantwortet die Startnachricht selbst */
+    od_mark("5 FbxSetupFS ...");
     fs = FbxSetupFS(pkt->dp_Link, tags, &od_ops, sizeof(od_ops), &md);
+    od_mark(fs ? "11 FbxSetupFS ok, Ereignisschleife" : "11 FbxSetupFS fehlgeschlagen");
     if (fs) {
         FbxEventLoop(fs);
         FbxCleanupFS(fs);

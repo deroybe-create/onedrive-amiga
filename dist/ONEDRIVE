@@ -1,7 +1,9 @@
 /* Mountlist für onedrive-amiga
  *
- * Kopieren nach DEVS:DOSDrivers/ONEDRIVE (mit Icon) oder einbinden mit
- *   Mount ONEDRIVE: FROM <diese Datei>
+ * Solange der Handler getestet wird: NICHT nach DEVS:DOSDrivers legen
+ * (dort wird er bei jedem Start eingebunden), sondern von Hand einbinden:
+ *   Copy ONEDRIVE SYS:Storage/DOSDrivers/
+ *   Mount ONEDRIVE: FROM SYS:Storage/DOSDrivers/ONEDRIVE
  *
  * Voraussetzungen: TCP/IP-Stack, AmiSSL 5, filesysbox.library (V54),
  * vorher einmal in der Shell "od-auth" zum Anmelden.

@@ -17,6 +17,7 @@ struct ExecBase   *SysBase;
 struct DosLibrary *DOSBase;
 
 extern int od_handler_main(struct DosPacket *pkt);
+extern void od_mark(const char *text);
 
 static const char version[] = "$VER: onedrive-handler 0.1 (20.12.2026)";
 
@@ -41,6 +42,7 @@ int startup(void)
         return RETURN_OK;
     }
 
+    od_mark("1 startup");
     WaitPort(&me->pr_MsgPort);
     msg = GetMsg(&me->pr_MsgPort);
     if (msg && msg->mn_Node.ln_Name)

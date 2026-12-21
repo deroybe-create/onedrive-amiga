@@ -54,7 +54,7 @@ HANDLER_OBJ = $(patsubst src/%.c,$(BUILD)/h/%.o,$(HANDLER_SRC))
 HCFLAGS  = $(CFLAGS) -DOD_HANDLER -fno-builtin-printf -fno-builtin-puts -fno-builtin-putchar \
            -fno-builtin-malloc -fno-builtin-free -fno-builtin-calloc \
            -I$(FILESYSBOX)/include
-HLDFLAGS = -noixemul -nostartfiles -m68020 -s
+HLDFLAGS = -noixemul -nostartfiles -m68020 -s -Wl,-Map=$(BUILD)/onedrive-handler.map
 
 .PHONY: all tools auth ls get put handler clean fbxcheck
 
