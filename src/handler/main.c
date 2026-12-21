@@ -26,6 +26,7 @@
 #include <dos/rdargs.h>
 #include <intuition/intuition.h>
 #include <workbench/workbench.h>
+#include <workbench/icon.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
@@ -558,17 +559,39 @@ static const char *vi_fallback_tool(const char *type, const char *parent)
     return NULL;
 }
 
-/* Standardprogramm aus ENV:Sys/def_<type>.info lesen (leer = keins) */
-static void vi_tool_of(const char *type, char *out, int outsize)
+/* Standard-Icon zu einem DefIcons-Typnamen holen.
+ * Ab icon.library V44 (OS 3.5 und neuer, auch OS 3.2) über GetIconTags:
+ * so kommen auch die Icons, die der Standard-Piktogramm-Voreinsteller
+ * verwaltet. Unter OS 3.1 aus ENV:Sys/def_<typ>.info. */
+static struct DiskObject *vi_get_default(const char *type)
 {
     char path[64];
+
+    if (!IconBase || !type)
+        return NULL;
+    if (IconBase->lib_Version >= 44) {
+        struct DiskObject *d;
+        struct TagItem t[3];
+        t[0].ti_Tag = ICONGETA_GetDefaultName;   t[0].ti_Data = (IPTR)type;
+        t[1].ti_Tag = ICONGETA_FailIfUnavailable; t[1].ti_Data = TRUE;
+        t[2].ti_Tag = TAG_END;                    t[2].ti_Data = 0;
+        d = GetIconTagList(NULL, t);
+        if (d)
+            return d;
+    }
+    sprintf(path, "ENV:Sys/def_%.20s", type);
+    return GetDiskObject((STRPTR)path);
+}
+
+/* Standardprogramm eines Typs lesen (leer = keins) */
+static void vi_tool_of(const char *type, char *out, int outsize)
+{
     struct DiskObject *d;
 
     out[0] = 0;
     if (!IconBase || !type)
         return;
-    sprintf(path, "ENV:Sys/def_%.20s", type);
-    d = GetDiskObject((STRPTR)path);
+    d = vi_get_default(type);
     if (d) {
         if (d->do_DefaultTool && d->do_DefaultTool[0])
             strncpy(out, (const char *)d->do_DefaultTool, outsize - 1);
@@ -645,10 +668,16 @@ static struct vicon *vi_load(const char *type)
     }
 
     for (i = 0; i < n && !d; i++) {
-        sprintf(path, "ENV:Sys/def_%.20s", src[i]);
-        d = GetDiskObject((STRPTR)path);
+        d = vi_get_default(src[i]);
         if (d)
             od_log("  Icon %s: verwende def_%s\n", type, src[i]);
+    }
+    if (!d) {
+        /* letzter Rückfall: eingebautes Standard-Icon der icon.library */
+        d = GetDefDiskObject(type && strcmp(type, "drawer") == 0 ? WBDRAWER :
+                             type && strcmp(type, "disk") == 0 ? WBDISK : WBPROJECT);
+        if (d)
+            od_log("  Icon %s: verwende eingebautes Standard-Icon\n", type);
     }
     if (!d)
         return NULL;
