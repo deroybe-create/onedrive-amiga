@@ -58,4 +58,4 @@ int od_start(void)
     return rc;
 }
 
-static char version[] = "$VER: onedrive-handler 0.2 (21.12.2026)";
+static char version[] = "$VER: onedrive-handler 0.3 (21.12.2026)";

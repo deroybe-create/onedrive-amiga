@@ -130,7 +130,11 @@ make handler
 `.info`. Mit `ICONS` in der Startup-Zeile zeigt der Handler für jede Datei ohne
 eigenes Icon ein Standard-Icon aus `ENV:Sys/def_<typ>.info` (z. B. `def_jpeg`,
 `def_pdf`, `def_drawer`). Die Workbench muss die Dateien dann nicht öffnen, um
-ihren Typ zu erkennen – das macht große Ordner schnell. Speichert man ein Icon
+ihren Typ zu erkennen – das macht große Ordner schnell. Hat ein Standard-Icon
+kein Standardprogramm, trägt der Handler das des übergeordneten Typs ein
+(z. B. `def_picture`), bei Bildern, Texten und Tönen sonst MultiView. Für andere
+Typen (etwa PDF) kann man das Standardprogramm in `ENV:Sys/def_<typ>.info`
+selbst setzen. Speichert man ein Icon
 („Position speichern“), entsteht eine echte `.info` in OneDrive. In Shell und
 Dateimanagern erscheinen die virtuellen `.info`-Dateien ebenfalls; wer das nicht
 möchte, lässt `ICONS` weg.

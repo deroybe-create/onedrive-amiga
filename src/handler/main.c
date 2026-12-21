@@ -25,9 +25,11 @@
 #include <dos/filehandler.h>   /* struct DeviceNode */
 #include <dos/rdargs.h>
 #include <intuition/intuition.h>
+#include <workbench/workbench.h>
 #include <proto/exec.h>
 #include <proto/dos.h>
 #include <proto/intuition.h>
+#include <proto/icon.h>
 
 #include <libraries/filesysbox.h>
 #include <proto/filesysbox.h>
@@ -44,6 +46,7 @@ extern void od_mark(const char *text);
 
 struct Library *FileSysBoxBase;
 struct IntuitionBase *IntuitionBase;
+struct Library *IconBase;
 struct fuse_context *_fuse_context_;
 
 #define ID_ONEDRIVE   0x4F445256      /* 'ODRV' */
@@ -525,13 +528,86 @@ static void vi_flush(void)
     }
 }
 
-/* ENV:Sys/def_<type>.info laden (einmal je Typ) */
-static struct vicon *vi_load(const char *type)
+/* Übergeordnete DefIcons-Typen, von denen ein Standardprogramm geerbt wird,
+ * und ein letzter Rückfall, wenn auch dort keins eingetragen ist. */
+static const char *vi_parent(const char *type)
+{
+    static const struct { const char *type, *parent; } p[] = {
+        { "jpeg", "picture" }, { "png", "picture" }, { "gif", "picture" },
+        { "ilbm", "picture" }, { "bmp", "picture" }, { "webp", "picture" },
+        { "mp3", "sound" },    { "wav", "sound" },   { "8svx", "sound" },
+        { "mod", "music" },    { "ascii", "text" },  { "c", "text" },
+        { "h", "text" },       { "asm", "text" },    { "rexx", "text" },
+        { "html", "text" },    { "lha", "archive" }, { "lzx", "archive" },
+        { "zip", "archive" },  { NULL, NULL }
+    };
+    int i;
+    for (i = 0; p[i].type; i++)
+        if (strcmp(p[i].type, type) == 0)
+            return p[i].parent;
+    return NULL;
+}
+
+static const char *vi_fallback_tool(const char *type, const char *parent)
+{
+    const char *t = parent ? parent : type;
+    if (strcmp(t, "picture") == 0 || strcmp(t, "sound") == 0 ||
+        strcmp(t, "text") == 0 || strcmp(type, "amigaguide") == 0 ||
+        strcmp(type, "ascii") == 0)
+        return "SYS:Utilities/MultiView";
+    return NULL;
+}
+
+/* Standardprogramm aus ENV:Sys/def_<type>.info lesen (leer = keins) */
+static void vi_tool_of(const char *type, char *out, int outsize)
 {
     char path[64];
-    struct vicon *v = NULL;
-    BPTR fh;
+    struct DiskObject *d;
+
+    out[0] = 0;
+    if (!IconBase || !type)
+        return;
+    sprintf(path, "ENV:Sys/def_%.20s", type);
+    d = GetDiskObject((STRPTR)path);
+    if (d) {
+        if (d->do_DefaultTool && d->do_DefaultTool[0])
+            strncpy(out, (const char *)d->do_DefaultTool, outsize - 1);
+        FreeDiskObject(d);
+    }
+}
+
+/* Datei komplett in den Speicher lesen */
+static int vi_read_file(const char *path, struct vicon *v)
+{
+    BPTR fh = Open((STRPTR)path, MODE_OLDFILE);
     LONG size;
+
+    if (!fh)
+        return -1;
+    Seek(fh, 0, OFFSET_END);
+    size = Seek(fh, 0, OFFSET_BEGINNING);
+    if (size > 0 && size < 256 * 1024) {
+        v->data = malloc(size);
+        if (v->data && Read(fh, v->data, size) == size)
+            v->len = size;
+        else {
+            free(v->data);
+            v->data = NULL;
+        }
+    }
+    Close(fh);
+    return v->len ? 0 : -1;
+}
+
+/* Icon für einen Typ laden (einmal je Typ). Projekt-Icons ohne Standard-
+ * programm bekommen eins eingetragen: geerbt vom übergeordneten Typ oder
+ * MultiView. Sonst meldet die Workbench beim Doppelklick "kein Standard-
+ * programm", weil sie die DefIcons-Kette bei vorhandener .info nicht befragt. */
+static struct vicon *vi_load(const char *type)
+{
+    char path[64], tool[256];
+    struct vicon *v = NULL;
+    struct DiskObject *d;
     int i;
 
     for (i = 0; i < VI_MAX; i++) {
@@ -545,22 +621,40 @@ static struct vicon *vi_load(const char *type)
     strncpy(v->type, type, sizeof(v->type) - 1);
     v->tried = 1;
 
-    sprintf(path, "ENV:Sys/def_%.20s.info", type);
-    fh = Open((STRPTR)path, MODE_OLDFILE);
-    if (!fh)
-        return NULL;
-    Seek(fh, 0, OFFSET_END);
-    size = Seek(fh, 0, OFFSET_BEGINNING);
-    if (size > 0 && size < 256 * 1024) {
-        v->data = malloc(size);
-        if (v->data && Read(fh, v->data, size) == size)
-            v->len = size;
-        else {
-            free(v->data);
-            v->data = NULL;
+    sprintf(path, "ENV:Sys/def_%.20s", type);
+    d = IconBase ? GetDiskObject((STRPTR)path) : NULL;
+    if (d && d->do_Type == WBPROJECT &&
+        (!d->do_DefaultTool || !d->do_DefaultTool[0])) {
+        const char *parent = vi_parent(type);
+        const char *fb;
+
+        vi_tool_of(parent, tool, sizeof(tool));
+        if (!tool[0] && (fb = vi_fallback_tool(type, parent)) != NULL)
+            strncpy(tool, fb, sizeof(tool) - 1);
+        if (tool[0]) {
+            /* geändertes Icon über icon.library nach T: schreiben und laden */
+            char tmp[64];
+            STRPTR old = d->do_DefaultTool;
+            sprintf(tmp, "T:onedrive-icon-%.20s", type);
+            d->do_DefaultTool = (STRPTR)tool;
+            if (PutDiskObject((STRPTR)tmp, d)) {
+                char tmpinfo[72];
+                sprintf(tmpinfo, "%s.info", tmp);
+                vi_read_file(tmpinfo, v);
+                DeleteFile((STRPTR)tmpinfo);
+                od_log("  Icon %s: Standardprogramm %s eingetragen\n", type, tool);
+            }
+            d->do_DefaultTool = old;
         }
     }
-    Close(fh);
+    if (d)
+        FreeDiskObject(d);
+
+    if (!v->len) {                  /* unverändert übernehmen */
+        char file[72];
+        sprintf(file, "%s.info", path);
+        vi_read_file(file, v);
+    }
     return v->len ? v : NULL;
 }
 
@@ -1485,6 +1579,7 @@ int od_handler_main(struct DosPacket *pkt)
     od_log("onedrive-handler startet, Volume %s, Ordner-Cache %ld s\n", md.volume, cache_secs);
 
     IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 37);
+    IconBase = OpenLibrary((STRPTR)"icon.library", 37);
 
     FileSysBoxBase = OpenLibrary((STRPTR)"filesysbox.library", 54);
     od_mark(FileSysBoxBase ? "4 filesysbox ok" : "4 filesysbox FEHLT");
@@ -1513,6 +1608,8 @@ int od_handler_main(struct DosPacket *pkt)
 out:
     if (FileSysBoxBase)
         CloseLibrary(FileSysBoxBase);
+    if (IconBase)
+        CloseLibrary(IconBase);
     if (IntuitionBase)
         CloseLibrary((struct Library *)IntuitionBase);
     if (md.rda) {
