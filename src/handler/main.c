@@ -49,7 +49,7 @@ struct fuse_context *_fuse_context_;
 #define ID_ONEDRIVE   0x4F445256      /* 'ODRV' */
 
 #define CACHE_DIRS    8               /* so viele Ordner merken */
-#define CACHE_SECS    15              /* so lange gilt ein Ordnerinhalt */
+#define CACHE_SECS    30              /* so lange gilt ein Ordnerinhalt */
 #define QUOTA_SECS    60
 #define CHUNK_READ    32768
 #define MAX_PATH_LEN  1024
@@ -299,7 +299,9 @@ struct ofile {
     char            name[256];           /* Originalname, falls vorhanden */
     long long       size;
     long            mtime;
-    int             writing, dirty;
+    int             writable;   /* darf beschrieben werden */
+    int             writing;    /* Inhalt liegt in der Zwischendatei */
+    int             dirty;
     BPTR            tmp;
     char            tmpname[48];
     /* Lesen */
@@ -656,7 +658,6 @@ static int od_open(const char *path, struct fuse_file_info *fi)
 {
     struct centry *e = find_entry(path, NULL);
     struct ofile *f;
-    int r;
 
     if (!e)
         return -ENOENT;
@@ -671,21 +672,20 @@ static int od_open(const char *path, struct fuse_file_info *fi)
     f->size  = e->size;
     f->mtime = e->mtime;
     od_log("open %s (%ld Bytes)%s\n", path, (long)f->size,
-           (fi->flags & O_ACCMODE) != O_RDONLY ? " zum Schreiben" : "");
+           (fi->flags & O_ACCMODE) != O_RDONLY ? " schreibbar" : "");
 
+    /* Workbench & Co. öffnen fast alles "schreibbar", lesen aber nur.
+     * Deshalb wird die Datei erst beim ersten Schreiben geholt (materialize). */
     if ((fi->flags & O_ACCMODE) != O_RDONLY) {
-        f->writing = 1;
-        if (open_tmp(f) < 0) {
-            ofile_unlink(f);
-            ofile_free(f);
-            return -EIO;
-        }
-        if (fi->flags & O_TRUNC)
+        f->writable = 1;
+        if (fi->flags & O_TRUNC) {
+            if (open_tmp(f) < 0) {
+                ofile_unlink(f);
+                ofile_free(f);
+                return -EIO;
+            }
+            f->writing = 1;
             f->dirty = 1;
-        else if ((r = fetch_to_tmp(f)) < 0) {
-            ofile_unlink(f);
-            ofile_free(f);
-            return r;
         }
     }
     fi->fh = (IPTR)f;
@@ -715,6 +715,7 @@ static int od_create(const char *path, mode_t mode, struct fuse_file_info *fi)
         strncpy(f->id, e->id, sizeof(f->id) - 1);
         strncpy(f->name, e->name, sizeof(f->name) - 1);
     }
+    f->writable = 1;
     f->writing = 1;
     f->dirty = 1;
     if (open_tmp(f) < 0) {
@@ -723,6 +724,29 @@ static int od_create(const char *path, mode_t mode, struct fuse_file_info *fi)
         return -EIO;
     }
     fi->fh = (IPTR)f;
+    return 0;
+}
+
+/* Vor dem ersten Schreiben: Datei komplett in die Zwischendatei holen */
+static int materialize(struct ofile *f)
+{
+    int r;
+
+    if (f->writing)
+        return 0;
+    if (!f->writable)
+        return -EBADF;
+    if (open_tmp(f) < 0)
+        return -EIO;
+    od_log("  wird geändert, hole ganze Datei: %s\n", f->path);
+    r = fetch_to_tmp(f);
+    if (r < 0) {
+        Close(f->tmp);
+        DeleteFile((STRPTR)f->tmpname);
+        f->tmp = 0;
+        return r;
+    }
+    f->writing = 1;
     return 0;
 }
 
@@ -823,8 +847,13 @@ static int od_write(const char *path, const char *buf, size_t size, fbx_off_t of
     LONG n;
 
     (void)path;
-    if (!f || !f->writing)
+    if (!f)
         return -EBADF;
+    if (!f->writing) {
+        int r = materialize(f);
+        if (r < 0)
+            return r;
+    }
     if (Seek(f->tmp, (LONG)offset, OFFSET_BEGINNING) < 0)
         return -EIO;
     n = Write(f->tmp, (APTR)buf, size);
@@ -839,8 +868,13 @@ static int od_ftruncate(const char *path, fbx_off_t size, struct fuse_file_info 
     struct ofile *f = (struct ofile *)(IPTR)fi->fh;
 
     (void)path;
-    if (!f || !f->writing)
+    if (!f)
         return -EBADF;
+    if (!f->writing) {
+        int r = materialize(f);
+        if (r < 0)
+            return r;
+    }
     if (SetFileSize(f->tmp, (LONG)size, OFFSET_BEGINNING) < 0)
         return -EIO;
     f->dirty = 1;
@@ -866,8 +900,11 @@ static int od_truncate(const char *path, fbx_off_t size)
     if (r < 0)
         return r;
     f = (struct ofile *)(IPTR)fi.fh;
-    if (size != 0)
-        od_ftruncate(path, size, &fi);
+    if (size != 0 && (r = od_ftruncate(path, size, &fi)) < 0) {
+        ofile_unlink(f);
+        ofile_free(f);
+        return r;
+    }
     f->dirty = 1;
     r = upload_tmp(f);
     ofile_unlink(f);

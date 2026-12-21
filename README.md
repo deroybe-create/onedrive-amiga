@@ -107,10 +107,13 @@ make handler
 
 **So arbeitet er:**
 
-- Ordnerinhalte werden 15 Sekunden zwischengespeichert. Änderungen, die man
+- Ordnerinhalte werden 30 Sekunden zwischengespeichert. Änderungen, die man
   an einem anderen Gerät macht, erscheinen also mit kurzer Verzögerung.
 - Lesen: Die Datei wird ab der gewünschten Stelle gestreamt, nicht vorab
-  komplett geladen.
+  komplett geladen. Die ersten 16 KB der zuletzt gelesenen Dateien werden
+  gemerkt, damit das Erkennen des Dateityps (Workbench, Datatypes) schnell geht.
+- Eine vorhandene Datei wird erst dann komplett geholt, wenn wirklich in sie
+  geschrieben wird – nicht schon beim Öffnen.
 - Schreiben: Die Daten landen zuerst in einer Zwischendatei in `T:` und werden
   beim Schließen hochgeladen. `T:` braucht also so viel Platz wie die größte
   Datei, die man schreibt. Schlägt das Hochladen fehl, bleibt die Zwischendatei
