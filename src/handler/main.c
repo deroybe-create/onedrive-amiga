@@ -917,13 +917,13 @@ static void *od_init(struct fuse_conn_info *conn)
     if (od_net_open() == 0)
         md.net_ok = 1;
     od_mark(md.net_ok ? "8 init: Netz/AmiSSL ok" : "8 init: Netz/AmiSSL FEHLER");
-    else
+    if (!md.net_ok)
         request("Netzwerk oder AmiSSL nicht verf\374gbar.\n"
                 "Bitte TCP/IP-Stack starten und AmiSSL 5 installieren.");
     if (od_token_load() == 0)
         md.token_ok = 1;
     od_mark(md.token_ok ? "9 init: Token geladen" : "9 init: kein Token");
-    else
+    if (!md.token_ok)
         request("Nicht bei OneDrive angemeldet.\n"
                 "Bitte in der Shell zuerst od-auth starten.");
     od_mark("10 init: fertig");
