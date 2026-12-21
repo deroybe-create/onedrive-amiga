@@ -41,7 +41,7 @@ LS_SRC      = src/tools/od_ls.c $(GRAPH_SRC)
 GET_SRC     = src/tools/od_get.c $(GRAPH_SRC)
 PUT_SRC     = src/tools/od_put.c $(GRAPH_SRC)
 # Handler: start.c muss als erstes gelinkt werden (Einstiegspunkt)
-HANDLER_SRC = src/handler/start.c src/handler/main.c src/handler/support.c $(GRAPH_SRC)
+HANDLER_SRC = src/handler/start.c src/handler/entry.c src/handler/main.c src/handler/support.c $(GRAPH_SRC)
 
 AUTH_OBJ    = $(patsubst src/%.c,$(BUILD)/%.o,$(AUTH_SRC))
 LS_OBJ      = $(patsubst src/%.c,$(BUILD)/%.o,$(LS_SRC))
@@ -94,6 +94,12 @@ $(HANDLER_OBJ): | fbxcheck
 
 $(BUILD)/onedrive-handler: $(HANDLER_OBJ)
 	$(CC) $(HLDFLAGS) -o $@ $^
+	@if grep -q "0x0*0 *startup$$" $(BUILD)/onedrive-handler.map; then \
+	  echo "Einstiegspunkt ok: startup liegt bei 0"; \
+	else \
+	  echo "*** FEHLER: startup liegt nicht am Programmanfang:"; \
+	  grep -m1 " startup$$" $(BUILD)/onedrive-handler.map; \
+	  rm -f $@; exit 1; fi
 
 $(BUILD)/h/handler/start.o: src/handler/start.c
 	@mkdir -p $(dir $@)
