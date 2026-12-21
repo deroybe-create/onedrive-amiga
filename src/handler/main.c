@@ -599,16 +599,20 @@ static int vi_read_file(const char *path, struct vicon *v)
     return v->len ? 0 : -1;
 }
 
-/* Icon für einen Typ laden (einmal je Typ). Projekt-Icons ohne Standard-
- * programm bekommen eins eingetragen: geerbt vom übergeordneten Typ oder
- * MultiView. Sonst meldet die Workbench beim Doppelklick "kein Standard-
- * programm", weil sie die DefIcons-Kette bei vorhandener .info nicht befragt. */
+/* Icon für einen Typ laden (einmal je Typ).
+ *
+ * Gesucht wird der Reihe nach: def_<typ>, def_<übergeordneter Typ>,
+ * def_project. Fehlt dem gefundenen Projekt-Icon ein Standardprogramm,
+ * wird eins eingetragen: das des übergeordneten Typs oder MultiView.
+ * Sonst meldet die Workbench beim Doppelklick "kein Standardprogramm",
+ * weil sie bei vorhandener .info die DefIcons-Kette nicht befragt. */
 static struct vicon *vi_load(const char *type)
 {
     char path[64], tool[256];
+    const char *src[4], *parent;
     struct vicon *v = NULL;
-    struct DiskObject *d;
-    int i;
+    struct DiskObject *d = NULL;
+    int i, n = 0;
 
     for (i = 0; i < VI_MAX; i++) {
         if (vicons[i].tried && strcmp(vicons[i].type, type) == 0)
@@ -621,40 +625,61 @@ static struct vicon *vi_load(const char *type)
     strncpy(v->type, type, sizeof(v->type) - 1);
     v->tried = 1;
 
-    sprintf(path, "ENV:Sys/def_%.20s", type);
-    d = IconBase ? GetDiskObject((STRPTR)path) : NULL;
-    if (d && d->do_Type == WBPROJECT &&
-        (!d->do_DefaultTool || !d->do_DefaultTool[0])) {
-        const char *parent = vi_parent(type);
-        const char *fb;
+    parent = vi_parent(type);
+    src[n++] = type;
+    if (strcmp(type, "jpeg") == 0)
+        src[n++] = "jfif";            /* ältere DefIcons-Bezeichnung */
+    if (parent)
+        src[n++] = parent;
+    if (strcmp(type, "project") != 0 && strcmp(type, "drawer") != 0 &&
+        strcmp(type, "disk") != 0)
+        src[n++] = "project";
 
+    if (!IconBase) {
+        /* ohne icon.library: Datei unverändert übernehmen */
+        for (i = 0; i < n && !v->len; i++) {
+            sprintf(path, "ENV:Sys/def_%.20s.info", src[i]);
+            vi_read_file(path, v);
+        }
+        return v->len ? v : NULL;
+    }
+
+    for (i = 0; i < n && !d; i++) {
+        sprintf(path, "ENV:Sys/def_%.20s", src[i]);
+        d = GetDiskObject((STRPTR)path);
+        if (d)
+            od_log("  Icon %s: verwende def_%s\n", type, src[i]);
+    }
+    if (!d)
+        return NULL;
+
+    tool[0] = 0;
+    if (d->do_Type == WBPROJECT && (!d->do_DefaultTool || !d->do_DefaultTool[0])) {
+        const char *fb;
         vi_tool_of(parent, tool, sizeof(tool));
         if (!tool[0] && (fb = vi_fallback_tool(type, parent)) != NULL)
             strncpy(tool, fb, sizeof(tool) - 1);
-        if (tool[0]) {
-            /* geändertes Icon über icon.library nach T: schreiben und laden */
-            char tmp[64];
-            STRPTR old = d->do_DefaultTool;
-            sprintf(tmp, "T:onedrive-icon-%.20s", type);
-            d->do_DefaultTool = (STRPTR)tool;
-            if (PutDiskObject((STRPTR)tmp, d)) {
-                char tmpinfo[72];
-                sprintf(tmpinfo, "%s.info", tmp);
-                vi_read_file(tmpinfo, v);
-                DeleteFile((STRPTR)tmpinfo);
-                od_log("  Icon %s: Standardprogramm %s eingetragen\n", type, tool);
-            }
-            d->do_DefaultTool = old;
-        }
     }
-    if (d)
-        FreeDiskObject(d);
 
-    if (!v->len) {                  /* unverändert übernehmen */
-        char file[72];
-        sprintf(file, "%s.info", path);
-        vi_read_file(file, v);
+    {
+        /* über icon.library nach T: schreiben (dabei ggf. Programm eintragen)
+         * und als Byte-Block laden – so stimmt das Format immer */
+        char tmp[64], tmpinfo[72];
+        STRPTR old = d->do_DefaultTool;
+
+        sprintf(tmp, "T:onedrive-icon-%.20s", type);
+        sprintf(tmpinfo, "%s.info", tmp);
+        if (tool[0])
+            d->do_DefaultTool = (STRPTR)tool;
+        if (PutDiskObject((STRPTR)tmp, d)) {
+            vi_read_file(tmpinfo, v);
+            DeleteFile((STRPTR)tmpinfo);
+            if (tool[0])
+                od_log("  Icon %s: Standardprogramm %s eingetragen\n", type, tool);
+        }
+        d->do_DefaultTool = old;
     }
+    FreeDiskObject(d);
     return v->len ? v : NULL;
 }
 
@@ -694,10 +719,7 @@ static const char *vi_type_for(const char *name, int is_dir)
 /* Icon für einen Eintrag holen (passender Typ, sonst Projekt-Icon) */
 static struct vicon *vi_for(const char *name, int is_dir)
 {
-    struct vicon *v = vi_load(vi_type_for(name, is_dir));
-    if (!v && !is_dir)
-        v = vi_load("project");
-    return v;
+    return vi_load(vi_type_for(name, is_dir));
 }
 
 static int ends_with_info(const char *s)
