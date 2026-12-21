@@ -612,6 +612,13 @@ static int ends_with_info(const char *s)
     return l > 5 && name_equal(s + l - 5, ".info");
 }
 
+/* Leere .info-Dateien sind kaputt (z. B. von Version 0.1 hochgeladen):
+ * mit ICONS werden sie übergangen, als gäbe es sie nicht. */
+static int is_empty_info(const struct centry *e)
+{
+    return virtual_icons && e && !e->is_dir && e->size == 0 && ends_with_info(e->nfc);
+}
+
 /* Ist "path" ein virtuelles Icon? Dann liefert die Funktion das Icon. */
 static struct vicon *vi_lookup(const char *path)
 {
@@ -628,7 +635,8 @@ static struct vicon *vi_lookup(const char *path)
     base[l] = 0;
     if (name_equal(base, "/Disk"))
         return vi_load("disk");
-    if (find_entry(path, NULL))
+    e = find_entry(path, NULL);
+    if (e && !is_empty_info(e))
         return NULL;                      /* es gibt eine echte .info */
     e = find_entry(base, NULL);
     if (!e)
@@ -779,7 +787,7 @@ static int od_getattr(const char *path, struct fbx_stat *st)
         return 0;
     }
     e = find_entry(path, NULL);
-    if (!e) {
+    if (!e || is_empty_info(e)) {
         struct vicon *v = vi_lookup(path);
         if (!v)
             return -ENOENT;
@@ -805,6 +813,8 @@ static int od_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
     if (!d)
         return -ENOENT;
     for (i = 0; i < d->n; i++) {
+        if (is_empty_info(&d->e[i]))
+            continue;
         fill_stat(&st, d->e[i].is_dir, d->e[i].size, d->e[i].mtime);
         if (filler(buf, d->e[i].nfc, &st, 0))
             return 0;
@@ -825,7 +835,7 @@ static int od_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
                 continue;
             sprintf(iname, "%s.info", d->e[i].nfc);
             for (j = 0; j < d->n && !has; j++)
-                if (name_equal(d->e[j].nfc, iname))
+                if (name_equal(d->e[j].nfc, iname) && !is_empty_info(&d->e[j]))
                     has = 1;
             if (has)
                 continue;
@@ -858,12 +868,14 @@ static int od_open(const char *path, struct fuse_file_info *fi)
     struct centry *e = find_entry(path, NULL);
     struct ofile *f;
 
-    if (!e) {
+    if (!e || is_empty_info(e)) {
         struct vicon *v = vi_lookup(path);
         if (!v)
             return -ENOENT;
-        /* Icon wird überschrieben: daraus wird eine echte .info-Datei */
-        if ((fi->flags & O_ACCMODE) != O_RDONLY)
+        /* Nur bei O_TRUNC wird das Icon wirklich neu geschrieben: dann
+         * entsteht eine echte .info-Datei. "Schreibbar" allein heißt nichts –
+         * die Workbench öffnet alles so und liest dann nur. */
+        if (fi->flags & O_TRUNC)
             return od_create(path, 0644, fi);
         f = ofile_new(path);
         if (!f)
@@ -871,6 +883,7 @@ static int od_open(const char *path, struct fuse_file_info *fi)
         f->vdata = v->data;
         f->vlen  = v->len;
         f->size  = v->len;
+        f->writable = (fi->flags & O_ACCMODE) != O_RDONLY;
         fi->fh = (IPTR)f;
         return 0;
     }
@@ -951,6 +964,19 @@ static int materialize(struct ofile *f)
         return -EBADF;
     if (open_tmp(f) < 0)
         return -EIO;
+    if (f->vdata) {
+        /* virtuelles Icon wird geändert: Standard-Icon als Ausgangspunkt */
+        od_log("  virtuelles Icon wird zu echter Datei: %s\n", f->path);
+        if (Write(f->tmp, (APTR)f->vdata, f->vlen) != f->vlen) {
+            Close(f->tmp);
+            DeleteFile((STRPTR)f->tmpname);
+            f->tmp = 0;
+            return -EIO;
+        }
+        f->vdata = NULL;
+        f->writing = 1;
+        return 0;
+    }
     od_log("  wird geändert, hole ganze Datei: %s\n", f->path);
     r = fetch_to_tmp(f);
     if (r < 0) {
@@ -1138,7 +1164,7 @@ static int od_release(const char *path, struct fuse_file_info *fi)
     (void)path;
     if (!f)
         return 0;
-    od_log("close %s\n", f->path);
+    od_log("close %s%s\n", f->path, (f->writing && f->dirty) ? " -> hochladen" : "");
     if (f->writing && f->dirty) {
         r = upload_tmp(f);
         if (r < 0) {
