@@ -55,8 +55,8 @@ static long cache_secs = CACHE_SECS_DEFAULT;
 #define CHUNK_READ    32768
 #define MAX_PATH_LEN  1024
 
-#define TEMPLATE "VOLUME/K,CACHE/K/N,DEBUG/S"
-enum { ARG_VOLUME, ARG_CACHE, ARG_DEBUG, ARG_COUNT };
+#define TEMPLATE "VOLUME/K,CACHE/K/N,ICONS/S,DEBUG/S"
+enum { ARG_VOLUME, ARG_CACHE, ARG_ICONS, ARG_DEBUG, ARG_COUNT };
 
 /* ---------- Hilfen ---------- */
 
@@ -310,6 +310,9 @@ struct ofile {
     char           *dl_path;
     struct od_conn *conn;
     long long       conn_pos;
+    /* virtuelles Icon: Inhalt kommt aus dem Speicher */
+    const char     *vdata;
+    long            vlen;
 };
 
 static struct ofile *open_files;
@@ -490,6 +493,149 @@ static int upload_tmp(struct ofile *f)
     return r == 0 ? 0 : -EIO;
 }
 
+/* ---------- virtuelle Icons (Option ICONS) ----------
+ *
+ * Dateien in OneDrive haben meist keine .info-Datei. Die Workbench müsste
+ * dann jede Datei öffnen, um ein passendes Standard-Icon zu finden – über
+ * das Internet ist das sehr langsam. Mit ICONS liefert der Handler für jede
+ * Datei ohne .info ein Standard-Icon aus ENV:Sys/def_<typ>.info. Wird so ein
+ * Icon gespeichert (z. B. "Position speichern"), entsteht eine echte .info
+ * in OneDrive, und die virtuelle verschwindet.
+ */
+
+static int virtual_icons = 0;
+
+#define VI_MAX 40
+
+struct vicon {
+    char  type[24];
+    char *data;
+    long  len;           /* 0 = (noch) nicht vorhanden */
+    int   tried;
+};
+
+static struct vicon vicons[VI_MAX];
+
+static void vi_flush(void)
+{
+    int i;
+    for (i = 0; i < VI_MAX; i++) {
+        free(vicons[i].data);
+        memset(&vicons[i], 0, sizeof(vicons[i]));
+    }
+}
+
+/* ENV:Sys/def_<type>.info laden (einmal je Typ) */
+static struct vicon *vi_load(const char *type)
+{
+    char path[64];
+    struct vicon *v = NULL;
+    BPTR fh;
+    LONG size;
+    int i;
+
+    for (i = 0; i < VI_MAX; i++) {
+        if (vicons[i].tried && strcmp(vicons[i].type, type) == 0)
+            return vicons[i].len ? &vicons[i] : NULL;
+        if (!vicons[i].tried && !v)
+            v = &vicons[i];
+    }
+    if (!v)
+        return NULL;
+    strncpy(v->type, type, sizeof(v->type) - 1);
+    v->tried = 1;
+
+    sprintf(path, "ENV:Sys/def_%.20s.info", type);
+    fh = Open((STRPTR)path, MODE_OLDFILE);
+    if (!fh)
+        return NULL;
+    Seek(fh, 0, OFFSET_END);
+    size = Seek(fh, 0, OFFSET_BEGINNING);
+    if (size > 0 && size < 256 * 1024) {
+        v->data = malloc(size);
+        if (v->data && Read(fh, v->data, size) == size)
+            v->len = size;
+        else {
+            free(v->data);
+            v->data = NULL;
+        }
+    }
+    Close(fh);
+    return v->len ? v : NULL;
+}
+
+/* Dateityp aus der Endung, so wie DefIcons die Icons benennt */
+static const char *vi_type_for(const char *name, int is_dir)
+{
+    static const struct { const char *ext, *type; } map[] = {
+        { "jpg", "jpeg" }, { "jpeg", "jpeg" }, { "png", "png" }, { "gif", "gif" },
+        { "iff", "ilbm" }, { "ilbm", "ilbm" }, { "bmp", "bmp" }, { "webp", "webp" },
+        { "pdf", "pdf" },  { "txt", "ascii" }, { "c", "c" },     { "h", "h" },
+        { "asm", "asm" },  { "s", "asm" },     { "doc", "doc" }, { "guide", "amigaguide" },
+        { "html", "html" }, { "htm", "html" }, { "lha", "lha" }, { "lzh", "lha" },
+        { "lzx", "lzx" },  { "zip", "zip" },   { "mod", "mod" }, { "mp3", "mp3" },
+        { "wav", "wav" },  { "8svx", "8svx" }, { "adf", "adf" }, { "rexx", "rexx" },
+        { NULL, NULL }
+    };
+    const char *dot;
+    int i;
+
+    if (is_dir)
+        return "drawer";
+    dot = strrchr(name, '.');
+    if (dot && dot[1]) {
+        for (i = 0; map[i].ext; i++) {
+            const char *a = dot + 1, *b = map[i].ext;
+            while (*a && *b && ((*a | 32) == *b)) {
+                a++;
+                b++;
+            }
+            if (!*a && !*b)
+                return map[i].type;
+        }
+    }
+    return "project";
+}
+
+/* Icon für einen Eintrag holen (passender Typ, sonst Projekt-Icon) */
+static struct vicon *vi_for(const char *name, int is_dir)
+{
+    struct vicon *v = vi_load(vi_type_for(name, is_dir));
+    if (!v && !is_dir)
+        v = vi_load("project");
+    return v;
+}
+
+static int ends_with_info(const char *s)
+{
+    int l = (int)strlen(s);
+    return l > 5 && name_equal(s + l - 5, ".info");
+}
+
+/* Ist "path" ein virtuelles Icon? Dann liefert die Funktion das Icon. */
+static struct vicon *vi_lookup(const char *path)
+{
+    char base[MAX_PATH_LEN];
+    struct centry *e;
+    int l;
+
+    if (!virtual_icons || !ends_with_info(path))
+        return NULL;
+    l = (int)strlen(path) - 5;
+    if (l >= MAX_PATH_LEN)
+        return NULL;
+    memcpy(base, path, l);
+    base[l] = 0;
+    if (name_equal(base, "/Disk"))
+        return vi_load("disk");
+    if (find_entry(path, NULL))
+        return NULL;                      /* es gibt eine echte .info */
+    e = find_entry(base, NULL);
+    if (!e)
+        return NULL;
+    return vi_for(e->nfc, e->is_dir);
+}
+
 /* ---------- Dateianfänge ----------
  *
  * Workbench (DefIcons), Datatypes und Dateimanager öffnen Dateien oft nur,
@@ -633,8 +779,13 @@ static int od_getattr(const char *path, struct fbx_stat *st)
         return 0;
     }
     e = find_entry(path, NULL);
-    if (!e)
-        return -ENOENT;
+    if (!e) {
+        struct vicon *v = vi_lookup(path);
+        if (!v)
+            return -ENOENT;
+        fill_stat(st, 0, v->len, 0);
+        return 0;
+    }
     fill_stat(st, e->is_dir, e->size, e->mtime);
     return 0;
 }
@@ -656,18 +807,73 @@ static int od_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
     for (i = 0; i < d->n; i++) {
         fill_stat(&st, d->e[i].is_dir, d->e[i].size, d->e[i].mtime);
         if (filler(buf, d->e[i].nfc, &st, 0))
-            break;
+            return 0;
+    }
+
+    /* virtuelle Icons für alles, was keine eigene .info hat */
+    if (virtual_icons) {
+        char iname[300];
+        int j, k;
+
+        for (i = 0; i < d->n; i++) {
+            struct vicon *v;
+            int has = 0;
+
+            if (ends_with_info(d->e[i].nfc))
+                continue;
+            if ((int)strlen(d->e[i].nfc) > 250)
+                continue;
+            sprintf(iname, "%s.info", d->e[i].nfc);
+            for (j = 0; j < d->n && !has; j++)
+                if (name_equal(d->e[j].nfc, iname))
+                    has = 1;
+            if (has)
+                continue;
+            v = vi_for(d->e[i].nfc, d->e[i].is_dir);
+            if (!v)
+                continue;
+            fill_stat(&st, 0, v->len, 0);
+            if (filler(buf, iname, &st, 0))
+                return 0;
+        }
+        /* Laufwerks-Icon im Hauptordner */
+        if (strcmp(path, "/") == 0) {
+            struct vicon *v = vi_load("disk");
+            for (k = 0, j = 0; k < d->n; k++)
+                if (name_equal(d->e[k].nfc, "Disk.info"))
+                    j = 1;
+            if (v && !j) {
+                fill_stat(&st, 0, v->len, 0);
+                filler(buf, "Disk.info", &st, 0);
+            }
+        }
     }
     return 0;
 }
+
+static int od_create(const char *path, mode_t mode, struct fuse_file_info *fi);
 
 static int od_open(const char *path, struct fuse_file_info *fi)
 {
     struct centry *e = find_entry(path, NULL);
     struct ofile *f;
 
-    if (!e)
-        return -ENOENT;
+    if (!e) {
+        struct vicon *v = vi_lookup(path);
+        if (!v)
+            return -ENOENT;
+        /* Icon wird überschrieben: daraus wird eine echte .info-Datei */
+        if ((fi->flags & O_ACCMODE) != O_RDONLY)
+            return od_create(path, 0644, fi);
+        f = ofile_new(path);
+        if (!f)
+            return -ENOMEM;
+        f->vdata = v->data;
+        f->vlen  = v->len;
+        f->size  = v->len;
+        fi->fh = (IPTR)f;
+        return 0;
+    }
     if (e->is_dir)
         return -EISDIR;
 
@@ -780,6 +986,11 @@ static int od_read(const char *path, char *buf, size_t size, fbx_off_t offset,
         return 0;
     if ((long long)size > f->size - offset)
         size = (size_t)(f->size - offset);
+
+    if (f->vdata) {                         /* virtuelles Icon */
+        memcpy(buf, f->vdata + offset, size);
+        return (int)size;
+    }
 
     /* 1. Anfang der Datei: aus dem Cache, oder einmal holen und merken */
     if (offset < HC_BYTES) {
@@ -953,8 +1164,13 @@ static int od_unlink(const char *path)
     struct centry *e = find_entry(path, NULL);
     int r;
 
-    if (!e)
+    if (!e) {
+        /* Workbench löscht zur Datei auch ihr Icon – ein virtuelles gibt es
+         * nicht wirklich, also einfach "erledigt" melden */
+        if (virtual_icons && ends_with_info(path))
+            return 0;
         return -ENOENT;
+    }
     if (e->is_dir)
         return -EISDIR;
     r = od_drive_delete(e->id);
@@ -1029,8 +1245,12 @@ static int od_rename(const char *from, const char *to)
     split_path(from, pfrom, &nfrom);
     split_path(to, pto, &nto);
     e = find_entry(from, NULL);
-    if (!e)
+    if (!e) {
+        /* Umbenennen eines virtuellen Icons: es entsteht von selbst neu */
+        if (virtual_icons && ends_with_info(from))
+            return 0;
         return -ENOENT;
+    }
     strncpy(id, e->id, sizeof(id) - 1);
     id[sizeof(id) - 1] = 0;
 
@@ -1144,6 +1364,7 @@ static void od_destroy(void *data)
     }
     cache_flush();
     hc_flush();
+    vi_flush();
     if (md.net_ok)
         od_net_close();
     od_token_free();
@@ -1231,6 +1452,8 @@ int od_handler_main(struct DosPacket *pkt)
         strncpy(md.volume, (const char *)md.args[ARG_VOLUME], sizeof(md.volume) - 1);
     if (md.args[ARG_DEBUG])
         od_handler_log = 1;
+    if (md.args[ARG_ICONS])
+        virtual_icons = 1;
     if (md.args[ARG_CACHE] && *(LONG *)md.args[ARG_CACHE] >= 0)
         cache_secs = *(LONG *)md.args[ARG_CACHE];
     od_log("onedrive-handler startet, Volume %s, Ordner-Cache %ld s\n", md.volume, cache_secs);

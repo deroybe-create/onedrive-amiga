@@ -12,6 +12,9 @@
  * Startup-Optionen:
  *   VOLUME=<Name>   Name des Laufwerks auf der Workbench (Standard: OneDrive)
  *   CACHE=<Sek.>    wie lange ein Ordnerinhalt gilt (Standard: 120)
+ *   ICONS           Standard-Icons für Dateien ohne .info anzeigen
+ *                   (aus ENV:Sys/def_<typ>.info) – macht Workbench-Fenster
+ *                   schnell, weil die Dateien nicht geöffnet werden müssen
  *   DEBUG           Protokoll nach T:onedrive-handler.log
  */
 Handler   = L:onedrive-handler
@@ -19,4 +22,4 @@ StackSize = 65536
 Priority  = 5
 GlobVec   = -1
 Activate  = 1
-Startup   = "VOLUME=OneDrive"
+Startup   = "VOLUME=OneDrive ICONS"

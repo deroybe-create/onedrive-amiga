@@ -126,8 +126,18 @@ make handler
 - Während eine große Datei hoch- oder heruntergeladen wird, wartet das Laufwerk,
   bis das fertig ist.
 
+**Virtuelle Icons (Option `ICONS`):** Dateien in OneDrive haben meist keine
+`.info`. Mit `ICONS` in der Startup-Zeile zeigt der Handler für jede Datei ohne
+eigenes Icon ein Standard-Icon aus `ENV:Sys/def_<typ>.info` (z. B. `def_jpeg`,
+`def_pdf`, `def_drawer`). Die Workbench muss die Dateien dann nicht öffnen, um
+ihren Typ zu erkennen – das macht große Ordner schnell. Speichert man ein Icon
+(„Position speichern“), entsteht eine echte `.info` in OneDrive. In Shell und
+Dateimanagern erscheinen die virtuellen `.info`-Dateien ebenfalls; wer das nicht
+möchte, lässt `ICONS` weg.
+
 **Fehlersuche:** In der Mountlist `Startup = "VOLUME=OneDrive DEBUG"` setzen,
 dann schreibt der Handler nach `T:onedrive-handler.log`.
+Startup-Optionen: `VOLUME=<Name>`, `CACHE=<Sekunden>`, `ICONS`, `DEBUG`.
 
 ## Fahrplan
 
