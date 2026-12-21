@@ -246,6 +246,7 @@ static struct cdir *get_dir(const char *path)
     strncpy(d->id, id, sizeof(d->id) - 1);
     d->stamp = t;
 
+    od_log("  Liste von OneDrive holen: %s\n", path);
     r = od_drive_list(d->id, collect, d);
     if (r != 0) {
         od_log("Ordner %s: Liste fehlgeschlagen (%d)\n", path, r);
@@ -297,6 +298,7 @@ struct ofile {
     char            id[OD_ID_MAX];       /* leer bei neu angelegten Dateien */
     char            name[256];           /* Originalname, falls vorhanden */
     long long       size;
+    long            mtime;
     int             writing, dirty;
     BPTR            tmp;
     char            tmpname[48];
@@ -363,6 +365,9 @@ static int open_tmp(struct ofile *f)
     return f->tmp ? 0 : -1;
 }
 
+static void hc_get_url(struct ofile *f);
+static void hc_put_url(struct ofile *f);
+
 /* Lese-Verbindung ab Position "pos" öffnen */
 static int open_stream(struct ofile *f, long long pos)
 {
@@ -378,6 +383,8 @@ static int open_stream(struct ofile *f, long long pos)
     for (attempt = 0; attempt < 2; attempt++) {
         int st;
 
+        if (!f->dl_path)
+            hc_get_url(f);
         if (!f->dl_path) {
             f->dl_path = malloc(4096);
             if (!f->dl_path ||
@@ -393,6 +400,7 @@ static int open_stream(struct ofile *f, long long pos)
             st = od_https_status(f->conn);
             if (st == 206 || (st == 200 && pos == 0)) {
                 f->conn_pos = pos;
+                hc_put_url(f);
                 return 0;
             }
             if (st == 416)
@@ -479,6 +487,104 @@ static int upload_tmp(struct ofile *f)
     return r == 0 ? 0 : -EIO;
 }
 
+/* ---------- Dateianfänge ----------
+ *
+ * Workbench (DefIcons), Datatypes und Dateimanager öffnen Dateien oft nur,
+ * um die ersten Bytes zu lesen und den Typ zu erkennen. Jedes Mal eine neue
+ * Verbindung zu OneDrive wäre sehr langsam. Deshalb merken wir uns die
+ * ersten 16 KB der zuletzt gelesenen Dateien und dazu die Download-Adresse.
+ */
+
+#define HC_MAX     48
+#define HC_BYTES   16384
+#define HC_URLSECS 600          /* Download-Adressen 10 Minuten wiederverwenden */
+
+struct hcache {
+    char      id[OD_ID_MAX];
+    long long size;
+    long      mtime;
+    int       len;              /* so viele Bytes vom Anfang liegen in data */
+    char     *data;
+    long      stamp;
+    char      dl_host[256];
+    char     *dl_path;
+    long      dl_stamp;
+};
+
+static struct hcache hcache[HC_MAX];
+
+static struct hcache *hc_find(const struct ofile *f)
+{
+    int i;
+    for (i = 0; i < HC_MAX; i++)
+        if (hcache[i].id[0] && strcmp(hcache[i].id, f->id) == 0) {
+            if (hcache[i].size == f->size && hcache[i].mtime == f->mtime)
+                return &hcache[i];
+            /* Datei hat sich geändert: Eintrag verwerfen */
+            free(hcache[i].data);
+            free(hcache[i].dl_path);
+            memset(&hcache[i], 0, sizeof(hcache[i]));
+            return NULL;
+        }
+    return NULL;
+}
+
+static struct hcache *hc_new(const struct ofile *f)
+{
+    int i, slot = 0;
+    for (i = 0; i < HC_MAX; i++) {
+        if (!hcache[i].id[0]) {
+            slot = i;
+            break;
+        }
+        if (hcache[i].stamp < hcache[slot].stamp)
+            slot = i;
+    }
+    free(hcache[slot].data);
+    free(hcache[slot].dl_path);
+    memset(&hcache[slot], 0, sizeof(hcache[slot]));
+    strncpy(hcache[slot].id, f->id, OD_ID_MAX - 1);
+    hcache[slot].size  = f->size;
+    hcache[slot].mtime = f->mtime;
+    hcache[slot].stamp = now_secs();
+    return &hcache[slot];
+}
+
+static void hc_flush(void)
+{
+    int i;
+    for (i = 0; i < HC_MAX; i++) {
+        free(hcache[i].data);
+        free(hcache[i].dl_path);
+        memset(&hcache[i], 0, sizeof(hcache[i]));
+    }
+}
+
+/* Download-Adresse aus dem Cache übernehmen, falls noch frisch */
+static void hc_get_url(struct ofile *f)
+{
+    struct hcache *h = hc_find(f);
+    long t = now_secs();
+    if (!h || !h->dl_path || f->dl_path || t - h->dl_stamp > HC_URLSECS || t < h->dl_stamp)
+        return;
+    f->dl_path = strdup(h->dl_path);
+    if (f->dl_path)
+        strcpy(f->dl_host, h->dl_host);
+}
+
+static void hc_put_url(struct ofile *f)
+{
+    struct hcache *h = hc_find(f);
+    if (!h)
+        h = hc_new(f);
+    if (!f->dl_path || (h->dl_path && strcmp(h->dl_path, f->dl_path) == 0))
+        return;
+    free(h->dl_path);
+    h->dl_path = strdup(f->dl_path);
+    strcpy(h->dl_host, f->dl_host);
+    h->dl_stamp = now_secs();
+}
+
 /* ---------- Dateisystem-Funktionen ---------- */
 
 static void fill_stat(struct fbx_stat *st, int is_dir, long long size, long mtime)
@@ -527,7 +633,10 @@ static int od_getattr(const char *path, struct fbx_stat *st)
 static int od_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
                       fbx_off_t offset, struct fuse_file_info *fi)
 {
-    struct cdir *d = get_dir(path);
+    struct cdir *d;
+
+    od_log("readdir %s\n", path);
+    d = get_dir(path);
     struct fbx_stat st;
     int i;
 
@@ -559,7 +668,10 @@ static int od_open(const char *path, struct fuse_file_info *fi)
         return -ENOMEM;
     strncpy(f->id, e->id, sizeof(f->id) - 1);
     strncpy(f->name, e->name, sizeof(f->name) - 1);
-    f->size = e->size;
+    f->size  = e->size;
+    f->mtime = e->mtime;
+    od_log("open %s (%ld Bytes)%s\n", path, (long)f->size,
+           (fi->flags & O_ACCMODE) != O_RDONLY ? " zum Schreiben" : "");
 
     if ((fi->flags & O_ACCMODE) != O_RDONLY) {
         f->writing = 1;
@@ -638,10 +750,57 @@ static int od_read(const char *path, char *buf, size_t size, fbx_off_t offset,
     if ((long long)size > f->size - offset)
         size = (size_t)(f->size - offset);
 
-    if (!f->conn || f->conn_pos != offset) {
-        r = open_stream(f, offset);
+    /* 1. Anfang der Datei: aus dem Cache, oder einmal holen und merken */
+    if (offset < HC_BYTES) {
+        struct hcache *h = hc_find(f);
+        if (!h || !h->data) {
+            int want = f->size < HC_BYTES ? (int)f->size : HC_BYTES;
+            char *data = malloc(want);
+            int got = 0;
+
+            if (data && open_stream(f, 0) == 0) {
+                while (got < want) {
+                    int n = od_https_read(f->conn, data + got, want - got);
+                    if (n <= 0)
+                        break;
+                    got += n;
+                }
+                f->conn_pos = got;
+            }
+            if (data && got == want) {
+                h = hc_find(f);
+                if (!h)
+                    h = hc_new(f);
+                free(h->data);
+                h->data = data;
+                h->len  = got;
+                od_log("  Anfang gemerkt: %s (%d Bytes)\n", f->path, got);
+            } else {
+                free(data);
+                h = NULL;
+                if (f->conn) {
+                    od_https_close(f->conn);
+                    f->conn = NULL;
+                }
+            }
+        }
+        if (h && h->data) {
+            int n = h->len - (int)offset;
+            if (n > (int)size)
+                n = (int)size;
+            memcpy(buf, h->data + offset, n);
+            h->stamp = now_secs();
+            done = n;
+            if (done == size)
+                return (int)done;
+        }
+    }
+
+    /* 2. der Rest: über die offene Verbindung, bei einem Sprung neu ab dort */
+    if (!f->conn || f->conn_pos != offset + (long long)done) {
+        r = open_stream(f, offset + done);
         if (r < 0)
-            return r;
+            return done ? (int)done : r;
     }
     while (done < size) {
         int n = od_https_read(f->conn, buf + done, (int)(size - done));
@@ -724,6 +883,7 @@ static int od_release(const char *path, struct fuse_file_info *fi)
     (void)path;
     if (!f)
         return 0;
+    od_log("close %s\n", f->path);
     if (f->writing && f->dirty) {
         r = upload_tmp(f);
         if (r < 0) {
@@ -939,6 +1099,7 @@ static void od_destroy(void *data)
         ofile_free(f);
     }
     cache_flush();
+    hc_flush();
     if (md.net_ok)
         od_net_close();
     od_token_free();

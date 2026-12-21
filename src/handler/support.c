@@ -24,12 +24,16 @@ int od_handler_log = 0;
 #define LOGFILE "T:onedrive-handler.log"
 
 /* ---------- Startprotokoll ----------
- * Schreibt bei jedem Start Schritt für Schritt nach RAM:onedrive-start.txt,
- * unabhängig von DEBUG. So sieht man nach einem Absturz, wie weit der
+ * Schreibt mit DEBUG Schritt für Schritt nach RAM:onedrive-start.txt. So sieht man nach einem Absturz, wie weit der
  * Handler gekommen ist. (Nur für die Testphase.) */
 void od_mark(const char *text)
 {
-    BPTR fh = Open((STRPTR)"RAM:onedrive-start.txt", MODE_READWRITE);
+    BPTR fh;
+
+    /* Startprotokoll läuft wieder nur noch mit DEBUG (der Start klappt jetzt) */
+    if (!od_handler_log)
+        return;
+    fh = Open((STRPTR)"RAM:onedrive-start.txt", MODE_READWRITE);
     if (!fh)
         return;
     Seek(fh, 0, OFFSET_END);
