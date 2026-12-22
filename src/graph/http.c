@@ -41,9 +41,10 @@ int od_tls_chacha_only = 0;
 /* Im DEBUG-Modus jeden Schritt sofort ausgeben und kurz warten,
  * damit bei einem Systemstillstand der letzte Schritt sichtbar bleibt. */
 #ifdef OD_HANDLER
-/* Im Handler gibt es kein stdout: keine Trace-Ausgabe, keine Debug-Datei */
+/* Im Handler gibt es kein stdout: Schritte gehen ins Protokoll (nur mit DEBUG) */
+extern int od_log(const char *fmt, ...);
 #define FLUSH_OUT()  do { } while (0)
-#define TRACE(msg)   do { } while (0)
+#define TRACE(msg)   od_log("    [http] %s\n", msg)
 #else
 #define FLUSH_OUT()  fflush(stdout)
 #define TRACE(msg) do { if (od_http_debug) { printf("[trace] %s\n", msg); \
@@ -173,8 +174,10 @@ static long tcp_connect(const char *host, int port)
     }
 
     s = socket(AF_INET, SOCK_STREAM, 0);
-    if (s < 0)
+    if (s < 0) {
+        printf("socket() fehlgeschlagen, errno=%ld\n", (long)errno);
         return -1;
+    }
 
     /* Größerer Empfangspuffer: erlaubt ein größeres TCP-Fenster und damit
      * mehr Daten "unterwegs" – wichtig bei Downloads über das Internet. */
@@ -201,8 +204,11 @@ static int ssl_write_all(SSL *ssl, const char *buf, int len)
 {
     while (len > 0) {
         int w = SSL_write(ssl, buf, len);
-        if (w <= 0)
+        if (w <= 0) {
+            printf("Senden fehlgeschlagen: SSL_write=%d, SSL_get_error=%d, errno=%ld\n",
+                   w, SSL_get_error(ssl, w), (long)errno);
             return -1;
+        }
         buf += w;
         len -= w;
     }
@@ -270,8 +276,10 @@ static int tls_handshake(struct od_conn *c, const char *host)
     int rc;
 
     c->ssl = SSL_new(ssl_ctx);
-    if (!c->ssl)
+    if (!c->ssl) {
+        printf("SSL_new fehlgeschlagen (zu wenig Speicher?)\n");
         return -1;
+    }
     SSL_set_fd(c->ssl, (int)c->sock);
     SSL_set_tlsext_host_name(c->ssl, host);   /* SNI */
     /* Zertifikat muss zum Hostnamen passen */
@@ -388,7 +396,8 @@ int od_https_end(struct od_conn *c)
         }
         r = SSL_read(c->ssl, c->hdr + got, HDR_MAX - got);
         if (r <= 0) {
-            printf("Verbindung vorzeitig beendet.\n");
+            printf("Verbindung vorzeitig beendet (nach %d Bytes): SSL_read=%d, SSL_get_error=%d, errno=%ld\n",
+                   got, r, SSL_get_error(c->ssl, r), (long)errno);
             return -1;
         }
         got += r;
@@ -402,8 +411,10 @@ int od_https_end(struct od_conn *c)
     c->pend_end = got;
     end[2] = 0;                 /* Kopfteil mit letztem "\r\n" abschließen */
 
-    if (strncmp(c->hdr, "HTTP/", 5) != 0)
+    if (strncmp(c->hdr, "HTTP/", 5) != 0) {
+        printf("Keine HTTP-Antwort: %.40s\n", c->hdr);
         return -1;
+    }
     p = strchr(c->hdr, ' ');
     c->status = p ? atoi(p + 1) : 0;
     if (od_http_header_get(c->hdr, "Content-Length", val, sizeof(val)) > 0)

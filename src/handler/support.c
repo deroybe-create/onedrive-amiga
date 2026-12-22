@@ -88,6 +88,8 @@ static void log_write(const char *text, int len)
     Close(fh);
 }
 
+static int log_line_start = 1;
+
 int od_vlog(const char *fmt, va_list ap)
 {
     char buf[512];
@@ -100,7 +102,19 @@ int od_vlog(const char *fmt, va_list ap)
         return n;
     if (n >= (int)sizeof(buf))
         n = sizeof(buf) - 1;
+    if (log_line_start) {
+        /* Uhrzeit vor jede Zeile: zeigt, wie lange jeder Schritt dauert */
+        struct DateStamp ds;
+        char ts[24];
+        long sec, tick;
+        DateStamp(&ds);
+        sec  = ds.ds_Minute * 60 + ds.ds_Tick / TICKS_PER_SECOND;
+        tick = (ds.ds_Tick % TICKS_PER_SECOND) * 100 / TICKS_PER_SECOND;
+        sprintf(ts, "%02ld:%02ld:%02ld.%02ld ", sec / 3600, (sec / 60) % 60, sec % 60, tick);
+        log_write(ts, (int)strlen(ts));
+    }
     log_write(buf, n);
+    log_line_start = n > 0 && buf[n - 1] == '\n';
     return n;
 }
 
