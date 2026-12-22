@@ -28,7 +28,7 @@ int gui_mui(void)
 #include <proto/intuition.h>
 #include <proto/muimaster.h>
 
-/* DoMethod selbst über utility.library statt aus libamiga: libamiga bringt
+/* Methoden selbst über utility.library aufrufen statt DoMethod aus libamiga: libamiga bringt
  * eigene sprintf/printf mit (16-Bit-%d), die sonst die der C-Bibliothek
  * verdrängen und die HTTP-Anfragen verfälschen. */
 #define UTILITY_BASE_NAME OD_UtilityBase
@@ -40,12 +40,8 @@ static ULONG od_DoMethodA(Object *obj, Msg msg)
     return CallHookPkt((struct Hook *)OCLASS(obj), obj, msg);
 }
 
-/* Die Argumente liegen beim 68k hintereinander auf dem Stack */
-static ULONG od_DoMethod(Object *obj, ULONG method, ...)
-{
-    return od_DoMethodA(obj, (Msg)&method);
-}
-#define DoMethod od_DoMethod
+/* Benachrichtigung: bei Änderung von attr auf val eine ReturnID senden */
+static void notify_id(Object *o, ULONG attr, ULONG val, ULONG id);
 
 #include "od_login.h"
 
@@ -185,7 +181,7 @@ static Object *build(void)
                         End,
                         Child, Label((ULONG)"Zustand:"),
                         Child, HGroup,
-                            Child, tx_drive = TEXTFIELD, End,
+                            Child, tx_drive = TEXTFIELD, MUIA_Weight, 300, End,
                             Child, bt_mount = SimpleButton((ULONG)"_Einbinden"),
                         End,
                     End,
@@ -225,10 +221,30 @@ static Object *build(void)
     End;
 }
 
+static void notify_id(Object *o, ULONG attr, ULONG val, ULONG id)
+{
+    ULONG m[7];
+    m[0] = MUIM_Notify;
+    m[1] = attr;
+    m[2] = val;
+    m[3] = (ULONG)app;
+    m[4] = 2;
+    m[5] = MUIM_Application_ReturnID;
+    m[6] = id;
+    od_DoMethodA(o, (Msg)m);
+}
+
 static void notify_button(Object *o, LONG id)
 {
-    DoMethod(o, MUIM_Notify, MUIA_Pressed, FALSE, (ULONG)app, 2,
-             MUIM_Application_ReturnID, id);
+    notify_id(o, MUIA_Pressed, FALSE, (ULONG)id);
+}
+
+static ULONG new_input(ULONG *sigs)
+{
+    ULONG m[2];
+    m[0] = MUIM_Application_NewInput;
+    m[1] = (ULONG)sigs;
+    return od_DoMethodA(app, (Msg)m);
 }
 
 static void do_refresh(void)
@@ -287,10 +303,8 @@ int gui_mui(void)
         return -1;
     }
 
-    DoMethod(win, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (ULONG)app, 2,
-             MUIM_Application_ReturnID, MUIV_Application_ReturnID_Quit);
-    DoMethod(lwin, MUIM_Notify, MUIA_Window_CloseRequest, TRUE, (ULONG)app, 2,
-             MUIM_Application_ReturnID, ID_LCANCEL);
+    notify_id(win, MUIA_Window_CloseRequest, TRUE, (ULONG)MUIV_Application_ReturnID_Quit);
+    notify_id(lwin, MUIA_Window_CloseRequest, TRUE, ID_LCANCEL);
     notify_button(bt_login, ID_LOGIN);
     notify_button(bt_logout, ID_LOGOUT);
     notify_button(bt_refresh, ID_REFRESH);
@@ -299,8 +313,7 @@ int gui_mui(void)
     notify_button(bt_use, ID_USE);
     notify_button(bt_cancel, ID_CANCEL);
     notify_button(bt_lcancel, ID_LCANCEL);
-    DoMethod(cm_boot, MUIM_Notify, MUIA_Selected, MUIV_EveryTime, (ULONG)app, 2,
-             MUIM_Application_ReturnID, ID_BOOT);
+    notify_id(cm_boot, MUIA_Selected, (ULONG)MUIV_EveryTime, ID_BOOT);
 
     SetAttrs(win, MUIA_Window_Open, TRUE, TAG_END);
     GetAttr(MUIA_Window_Open, win, &open);
@@ -318,7 +331,7 @@ int gui_mui(void)
         do_refresh();
 
     while (running) {
-        ULONG id = DoMethod(app, MUIM_Application_NewInput, (ULONG)&sigs);
+        ULONG id = new_input(&sigs);
         ULONG v;
 
         if (P.login_active && id != ID_LCANCEL && id != ID_SAVE && id != ID_USE &&
