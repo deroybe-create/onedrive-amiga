@@ -16,6 +16,10 @@ int gui_mui(void)
 
 #else
 
+/* Die MUI-Klassennamen sind char*, die Inline-Funktionen erwarten
+ * CONST_STRPTR (unsigned char*): harmlos, Warnung abschalten */
+#pragma GCC diagnostic ignored "-Wpointer-sign"
+
 #include <string.h>
 
 #include <exec/types.h>

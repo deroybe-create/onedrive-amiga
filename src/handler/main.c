@@ -847,7 +847,12 @@ static struct hcache *hc_new(const struct ofile *f)
     free(hcache[slot].dl_path);
     free(hcache[slot].dl_host);
     memset(&hcache[slot], 0, sizeof(hcache[slot]));
-    strncpy(hcache[slot].id, f->id, OD_ID_MAX - 1);
+    {   /* Länge begrenzt kopieren, Endnull steht schon durch memset */
+        size_t n = strlen(f->id);
+        if (n > OD_ID_MAX - 1)
+            n = OD_ID_MAX - 1;
+        memcpy(hcache[slot].id, f->id, n);
+    }
     hcache[slot].size  = f->size;
     hcache[slot].mtime = f->mtime;
     hcache[slot].stamp = now_secs();
