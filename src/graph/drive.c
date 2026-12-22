@@ -18,7 +18,7 @@
 
 #define LIST_BUF   (256 * 1024)
 #define LIST_TOP   "500"
-#define LIST_SEL   "?$select=id,name,size,folder,lastModifiedDateTime&$top=" LIST_TOP
+#define LIST_SEL   "?$select=id,name,size,folder,file,lastModifiedDateTime&$top=" LIST_TOP
 
 #define SIMPLE_MAX (4L * 1024 * 1024)
 #define PART_SIZE  (32L * 327680)          /* 10 MB, Vielfaches von 320 KB */
@@ -98,6 +98,9 @@ int od_item_from_json(const char *obj, struct od_item *it)
         it->is_dir = 1;
         od_json_get_long(folder, "childCount", &it->child_count);
     }
+    /* Weder Ordner noch Datei: Personal Vault, OneNote-Notizbücher u. ä.
+     * Die lassen sich über diesen Weg nicht öffnen und werden ausgeblendet. */
+    it->special = !it->is_dir && !od_json_has_key(obj, "file");
     if (od_json_get_string(obj, "lastModifiedDateTime", tbuf, sizeof(tbuf)) > 0)
         it->mtime = od_parse_time(tbuf);
     return 0;
@@ -128,7 +131,7 @@ int od_drive_list(const char *folder_id,
             goto out;
         }
         while ((r = od_json_array_next(buf, "value", &pos, obj, sizeof(obj))) == 1) {
-            if (od_item_from_json(obj, &it) == 0 && cb(ud, &it))
+            if (od_item_from_json(obj, &it) == 0 && !it.special && cb(ud, &it))
                 break;
         }
         if (r < 0)
@@ -156,11 +159,11 @@ int od_drive_stat_path(const char *utf8_path, struct od_item *out)
     while (*utf8_path == '/')
         utf8_path++;
     if (!*utf8_path) {
-        sprintf(path, "/v1.0/me/drive/root?$select=id,name,size,folder,lastModifiedDateTime");
+        sprintf(path, "/v1.0/me/drive/root?$select=id,name,size,folder,file,lastModifiedDateTime");
     } else {
         if (od_urlencode_path(utf8_path, enc, sizeof(enc)) < 0)
             return -1;
-        sprintf(path, "/v1.0/me/drive/root:/%s?$select=id,name,size,folder,lastModifiedDateTime", enc);
+        sprintf(path, "/v1.0/me/drive/root:/%s?$select=id,name,size,folder,file,lastModifiedDateTime", enc);
     }
     if (od_graph("GET", path, NULL, NULL, resp, sizeof(resp), &status) < 0)
         return -1;

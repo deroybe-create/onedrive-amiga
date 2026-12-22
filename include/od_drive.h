@@ -19,6 +19,7 @@ struct od_item {
     long  mtime;               /* Sekunden seit 1.1.1970 (UTC) */
     int   is_dir;
     long  child_count;         /* nur bei Ordnern */
+    int   special;             /* weder Ordner noch Datei (z. B. Personal Vault) */
 };
 
 /* Graph-Anfrage mit automatischer Token-Erneuerung bei 401.
