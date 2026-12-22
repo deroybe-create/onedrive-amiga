@@ -2,7 +2,7 @@ Short:        Microsoft OneDrive as an AmigaDOS drive
 Author:       deroybe
 Uploader:     deroybe <oybe@gmx.de>
 Type:         comm/net
-Version:      0.15
+Version:      0.16
 Architecture: m68k-amigaos >= 3.1.0
 Distribution: Aminet
 Requires:     util/libs/AmiSSL-5.x-OS3.lha, util/libs/filesysbox.m68k-amigaos.lha, a TCP/IP stack

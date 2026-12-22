@@ -15,7 +15,7 @@
 
 #include "prefs.h"
 
-static const char version[] = "$VER: OneDrive-Einstellungen 0.5 (22.12.2026)";
+static const char version[] = "$VER: OneDrive-Einstellungen 0.6 (23.12.2026)";
 
 /* OpenSSL braucht beim TLS-Aufbau viel Stack */
 unsigned long __stack = 65536;

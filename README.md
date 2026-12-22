@@ -39,6 +39,15 @@ make TOOLCHAIN=/pfad/zur/toolchain AMISSL=/pfad/zum/AmiSSL-SDK
 `AMISSL` kann entfallen, wenn die AmiSSL-Header schon in der Toolchain liegen.
 Mit vbcc: `make COMPILER=vbcc NDK=... AMISSL=...`
 
+## Verbindungen
+
+Jede neue TLS-Verbindung kostet auf einem 68030/040 mehrere Sekunden. Deshalb
+spricht onedrive-amiga HTTP/1.1 mit Keep-Alive: Verbindungen zu einem Server
+bleiben bis zu 50 Sekunden offen und werden für die nächste Anfrage
+weiterverwendet. Hat der Server eine aufgehobene Verbindung inzwischen
+geschlossen, wird die Anfrage einmal auf einer frischen Verbindung wiederholt
+(nicht bei gestreamten Uploads).
+
 ## Getestete TCP/IP-Stacks
 
 - AmiTCP-NG unter OS 3.1 (68040 mit 25 MHz): läuft, auch große Ordner.
