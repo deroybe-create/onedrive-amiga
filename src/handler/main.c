@@ -1720,6 +1720,9 @@ int od_handler_main(struct DosPacket *pkt)
 
     IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 37);
     IconBase = OpenLibrary((STRPTR)"icon.library", 37);
+    if (IconBase)
+        od_log("icon.library V%ld.%ld%s\n", (long)IconBase->lib_Version, (long)IconBase->lib_Revision,
+               IconBase->lib_Version < 44 ? " (Icons sparsam: ein Bild, ohne Merkmale)" : "");
 
     FileSysBoxBase = OpenLibrary((STRPTR)"filesysbox.library", 54);
     if (!FileSysBoxBase) {
