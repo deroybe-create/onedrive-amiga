@@ -510,6 +510,8 @@ static int virtual_icons = 0;
 /* Sparsame virtuelle Icons (ein Bild, keine Merkmale, große ersetzt):
  * unter OS 3.0/3.1 liegen Icon-Bilder im Chip-RAM */
 static int vi_sparse = 0;
+static int vi_full_forced = 0;   /* Option FULLICONS */
+static int vi_screen_checked = 0;
 
 #define VI_MAX 40
 
@@ -698,6 +700,23 @@ static struct vicon *vi_load(const char *type)
      * im Chip-RAM ab. Bei hunderten virtuellen Icons läuft es sonst voll:
      * große Standard-Icons durch das kleine eingebaute ersetzen und nur ein
      * Bild verwenden (Auswahl durch Invertieren). */
+    /* Beim ersten Icon nachsehen, wo der Workbench-Bildschirm liegt: ein
+     * Bildschirm des Amiga-Chipsatzes (ohne Grafikkarte) braucht alle
+     * Icon-Bilder im Chip-RAM – unabhängig von der OS-Version. */
+    if (!vi_screen_checked && IntuitionBase) {
+        struct Screen *scr = LockPubScreen(NULL);
+        vi_screen_checked = 1;
+        if (scr) {
+            struct BitMap *bm = scr->RastPort.BitMap;
+            int chip = bm && bm->Planes[0] && (TypeOfMem(bm->Planes[0]) & MEMF_CHIP);
+            UnlockPubScreen(NULL, scr);
+            if (chip && !vi_full_forced && !vi_sparse) {
+                vi_sparse = 1;
+                od_log("Workbench-Bildschirm im Chip-RAM - Icons sparsam\n");
+            }
+        }
+    }
+
     if (vi_sparse) {
         /* das zweite Bild fällt unten ohnehin weg */
         long bytes = vi_image_bytes((struct Image *)d->do_Gadget.GadgetRender);
@@ -1730,7 +1749,8 @@ int od_handler_main(struct DosPacket *pkt)
         long wbver = wb ? (long)wb->lib_Version : 0;
         if (wb)
             CloseLibrary(wb);
-        vi_sparse = (IconBase->lib_Version < 44 || wbver < 44) && !md.args[ARG_FULLICONS];
+        vi_full_forced = md.args[ARG_FULLICONS] != 0;
+        vi_sparse = (IconBase->lib_Version < 44 || wbver < 44) && !vi_full_forced;
         od_log("icon.library V%ld.%ld, workbench.library V%ld%s\n",
                (long)IconBase->lib_Version, (long)IconBase->lib_Revision, wbver,
                vi_sparse ? " - Icons sparsam (ein Bild, ohne Merkmale)" : "");

@@ -172,8 +172,9 @@ kein Standardprogramm, trägt der Handler das des übergeordneten Typs ein
 (z. B. `def_picture`), bei Bildern, Texten und Tönen sonst MultiView. Für andere
 Typen (etwa PDF) kann man das Standardprogramm in `ENV:Sys/def_<typ>.info`
 selbst setzen. Speichert man ein Icon
-(„Position speichern“), entsteht eine echte `.info` in OneDrive. Unter OS 3.0/3.1 (Workbench vor V44) liegen alle Icon-Bilder im Chip-RAM,
-bei hunderten Dateien läuft es sonst voll. Dort nimmt der Handler deshalb nur ein
+(„Position speichern“), entsteht eine echte `.info` in OneDrive. Unter OS 3.0/3.1 (Workbench vor V44) und immer, wenn die Workbench auf einem
+Bildschirm des Amiga-Chipsatzes läuft (ohne Grafikkarte), liegen alle Icon-Bilder
+im Chip-RAM; bei hunderten Dateien läuft es sonst voll. Dort nimmt der Handler deshalb nur ein
 Bild pro Icon, lässt die Merkmale weg (NewIcons-Bilder) und ersetzt große
 Standard-Icons (über 1 KB) durch das kleine eingebaute. Das gilt auch mit einer
 neueren icon.library wie IconLib 46. Wer die vollen Icons trotzdem will (z. B.
