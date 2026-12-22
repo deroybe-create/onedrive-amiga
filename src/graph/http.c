@@ -489,7 +489,10 @@ int od_https_read(struct od_conn *c, char *buf, int size)
     if (od_http_debug) {
 #endif
         int e = SSL_get_error(c->ssl, r);
-        if (e != SSL_ERROR_ZERO_RETURN && !(c->length >= 0 && c->rx >= c->length))
+        /* Normales Ende ohne close_notify: errno 0. Ein Abbruch durch den
+         * Stack setzt errno (z. B. 32) oder es fehlen Bytes laut Content-Length. */
+        if (e != SSL_ERROR_ZERO_RETURN &&
+            ((c->length >= 0 && c->rx < c->length) || (c->length < 0 && errno != 0)))
             printf("Lesefehler nach %ld Bytes%s: SSL_get_error=%d, errno=%ld, %s\n",
                    c->rx, c->length >= 0 ? " (erwartet mehr)" : "", e, (long)errno, ssl_err_text());
     }
