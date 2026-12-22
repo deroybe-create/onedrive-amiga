@@ -42,6 +42,9 @@ Mit vbcc: `make COMPILER=vbcc NDK=... AMISSL=...`
 ## Getestete TCP/IP-Stacks
 
 - AmiTCP-NG unter OS 3.1 (68040 mit 25 MHz): läuft, auch große Ordner.
+- AmiNetXDuo: auf langsamen Rechnern bricht der Stack große Antworten
+  (z. B. Ordner mit vielen hundert Einträgen) nach zufälliger Menge ab
+  (`unexpected eof`, errno 32). Dort besser einen anderen Stack verwenden.
 
 ## Paket für die Veröffentlichung
 
