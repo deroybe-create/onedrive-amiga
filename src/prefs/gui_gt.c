@@ -79,10 +79,10 @@ static void update(void)
     set_text(tx_msg, P.message);
     if (gad[GID_BOOT])
         GT_SetGadgetAttrs(gad[GID_BOOT], win, NULL, GTCB_Checked, P.boot_mount ? TRUE : FALSE, TAG_END);
-    set_disabled(GID_LOGIN, P.logged_in || P.login_active);
+    set_disabled(GID_LOGIN, P.logged_in || P.login_active || P.mount_pending);
     set_disabled(GID_LOGOUT, !P.logged_in || P.login_active);
     set_disabled(GID_REFRESH, !P.logged_in || P.login_active);
-    set_disabled(GID_MOUNT, P.mounted);
+    set_disabled(GID_MOUNT, P.mounted || P.mount_pending);
 }
 
 /* Werte aus den Eingabefeldern übernehmen */
@@ -467,8 +467,14 @@ int gui_gadtools(void)
         if (sigs & SIGBREAKF_CTRL_C)
             break;
 
-        if ((sigs & tsig) && prefs_timer_done() && P.login_active)
-            login_tick();
+        if ((sigs & tsig) && prefs_timer_done()) {
+            if (P.login_active)
+                login_tick();
+            else if (P.mount_pending) {
+                prefs_mount_poll();
+                update();
+            }
+        }
 
         while (lwin && (im = GT_GetIMsg(lwin->UserPort)) != NULL) {
             ULONG cls = im->Class;

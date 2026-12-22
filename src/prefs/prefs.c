@@ -333,7 +333,9 @@ void prefs_update_local(void)
     P.boot_mount = file_exists(DRIVER_BOOT);
     P.logged_in = file_exists(OD_ENVARC_DIR "/refresh_token");
 
-    if (P.mounted)
+    if (P.mount_pending)
+        strcpy(P.drive, DEVICE_NAME ": wird eingebunden ...");
+    else if (P.mounted)
         strcpy(P.drive, DEVICE_NAME ": eingebunden");
     else if (!file_exists("L:onedrive-handler"))
         strcpy(P.drive, "L:onedrive-handler fehlt.");
@@ -346,12 +348,27 @@ void prefs_update_local(void)
     }
 }
 
+/* Ist das Volume schon da? (Das Gerät steht schon in der Liste, sobald
+ * Mount es anlegt; das Volume erst, wenn der Handler bereit ist.) */
+static int volume_present(void)
+{
+    struct DosList *dl;
+    int found;
+
+    dl = LockDosList(LDF_VOLUMES | LDF_READ);
+    found = FindDosEntry(dl, (STRPTR)P.set.volume, LDF_VOLUMES) != NULL;
+    UnLockDosList(LDF_VOLUMES | LDF_READ);
+    return found;
+}
+
 void prefs_mount(void)
 {
-    struct TagItem tags[3];
+    struct TagItem tags[4];
     BPTR in, out;
     LONG rc;
 
+    if (P.mount_pending)
+        return;
     if (device_mounted()) {
         msg(DEVICE_NAME ": ist bereits eingebunden.");
         return;
@@ -364,23 +381,47 @@ void prefs_mount(void)
         msg("Treiberdatei konnte nicht angelegt werden.");
         return;
     }
+    /* Im Hintergrund starten: der Handler öffnet beim Start AmiSSL und das
+     * Netz, das dauert auf langsamen Rechnern eine Weile. */
     in  = Open((STRPTR)"NIL:", MODE_OLDFILE);
     out = Open((STRPTR)"NIL:", MODE_NEWFILE);
     tags[0].ti_Tag = SYS_Input;  tags[0].ti_Data = (ULONG)in;
     tags[1].ti_Tag = SYS_Output; tags[1].ti_Data = (ULONG)out;
-    tags[2].ti_Tag = TAG_END;    tags[2].ti_Data = 0;
+    tags[2].ti_Tag = SYS_Asynch; tags[2].ti_Data = TRUE;
+    tags[3].ti_Tag = TAG_END;    tags[3].ti_Data = 0;
     rc = SystemTagList((STRPTR)"C:Mount " DEVICE_NAME ":", tags);
     if (rc == -1) {
-        /* Programm wurde nicht gestartet: Handles selbst schließen */
         if (in)  Close(in);
         if (out) Close(out);
+        msg("C:Mount konnte nicht gestartet werden.");
+        return;
     }
+    P.mount_pending = 1;
+    P.mount_waited = 0;
+    strcpy(P.drive, DEVICE_NAME ": wird eingebunden ...");
+    msg("Wird eingebunden, das kann etwas dauern ...");
+    prefs_timer_start(1);
+}
 
-    prefs_update_local();
-    if (P.mounted)
+int prefs_mount_poll(void)
+{
+    if (!P.mount_pending)
+        return 1;
+    P.mount_waited++;
+    if (volume_present()) {
+        P.mount_pending = 0;
+        prefs_update_local();
         msg(DEVICE_NAME ": wurde eingebunden.");
-    else
-        msg("Einbinden fehlgeschlagen. Ist filesysbox.library installiert?");
+        return 1;
+    }
+    if (P.mount_waited >= 180) {
+        P.mount_pending = 0;
+        prefs_update_local();
+        msg("Das Laufwerk meldet sich nicht. Fehlt filesysbox.library oder das Netz?");
+        return 1;
+    }
+    prefs_timer_start(1);
+    return 0;
 }
 
 void prefs_set_boot(int on)

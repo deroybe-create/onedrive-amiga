@@ -83,10 +83,10 @@ static void update(void)
     set_text(tx_msg, P.message);
     /* ohne Benachrichtigung, sonst würde ID_BOOT erneut ausgelöst */
     SetAttrs(cm_boot, MUIA_NoNotify, TRUE, MUIA_Selected, P.boot_mount ? TRUE : FALSE, TAG_END);
-    SetAttrs(bt_login,   MUIA_Disabled, (P.logged_in || P.login_active) ? TRUE : FALSE, TAG_END);
+    SetAttrs(bt_login,   MUIA_Disabled, (P.logged_in || P.login_active || P.mount_pending) ? TRUE : FALSE, TAG_END);
     SetAttrs(bt_logout,  MUIA_Disabled, (!P.logged_in || P.login_active) ? TRUE : FALSE, TAG_END);
     SetAttrs(bt_refresh, MUIA_Disabled, (!P.logged_in || P.login_active) ? TRUE : FALSE, TAG_END);
-    SetAttrs(bt_mount,   MUIA_Disabled, P.mounted ? TRUE : FALSE, TAG_END);
+    SetAttrs(bt_mount,   MUIA_Disabled, (P.mounted || P.mount_pending) ? TRUE : FALSE, TAG_END);
 }
 
 static void read_fields(void)
@@ -111,7 +111,7 @@ static void read_fields(void)
 
 static Object *build(void)
 {
-    static const char *const vstr = "$VER: OneDrive-Einstellungen 0.4 (22.12.2026)";
+    static const char *const vstr = "$VER: OneDrive-Einstellungen 0.5 (22.12.2026)";
 
     return ApplicationObject,
         MUIA_Application_Title,       (ULONG)"OneDrive-Einstellungen",
@@ -380,8 +380,14 @@ int gui_mui(void)
             sigs = Wait(sigs | tsig | SIGBREAKF_CTRL_C);
             if (sigs & SIGBREAKF_CTRL_C)
                 running = 0;
-            else if ((sigs & tsig) && prefs_timer_done() && P.login_active)
-                login_tick();
+            else if ((sigs & tsig) && prefs_timer_done()) {
+                if (P.login_active)
+                    login_tick();
+                else if (P.mount_pending) {
+                    prefs_mount_poll();
+                    update();
+                }
+            }
         }
     }
 

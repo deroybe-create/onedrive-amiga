@@ -35,6 +35,10 @@ struct od_state {
     char drive[96];      /* Anzeige: Zustand des Laufwerks */
     char message[256];   /* letzte Meldung */
 
+    /* während des Einbindens (Mount läuft im Hintergrund) */
+    int  mount_pending;
+    int  mount_waited;
+
     /* während der Anmeldung */
     int  login_active;
     char user_code[32];
@@ -50,7 +54,8 @@ void prefs_update_local(void);      /* Laufwerk/Anmeldung ohne Netz prüfen */
 void prefs_refresh_account(void);   /* Konto und Speicher vom Server holen */
 
 int  prefs_save(int permanent);     /* 1 = ENVARC: und ENV:, 0 = nur ENV: */
-void prefs_mount(void);
+void prefs_mount(void);             /* startet Mount im Hintergrund */
+int  prefs_mount_poll(void);        /* 1 = fertig (erfolgreich oder nicht) */
 void prefs_set_boot(int on);
 void prefs_logout(void);
 
