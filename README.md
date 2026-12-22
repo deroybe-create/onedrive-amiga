@@ -39,6 +39,13 @@ make TOOLCHAIN=/pfad/zur/toolchain AMISSL=/pfad/zum/AmiSSL-SDK
 `AMISSL` kann entfallen, wenn die AmiSSL-Header schon in der Toolchain liegen.
 Mit vbcc: `make COMPILER=vbcc NDK=... AMISSL=...`
 
+## Getestete TCP/IP-Stacks
+
+- AmiTCP-NG unter OS 3.1 (68040 mit 25 MHz): läuft, auch große Ordner.
+- AmiNetXDuo: auf langsamen Rechnern bricht der Stack große Antworten
+  (z. B. Ordner mit vielen hundert Einträgen) nach zufälliger Menge ab
+  (`unexpected eof`, errno 32). Dort einen anderen Stack verwenden.
+
 ## Paket für die Veröffentlichung
 
 ```
