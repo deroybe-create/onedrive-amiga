@@ -67,9 +67,8 @@ Notes
     ENVARC:onedrive-amiga/options.
   - Protection bits and comments are not stored by OneDrive.
   - The user interface is in German for now.
-  - Tested with AmiTCP-NG on OS 3.1 (68040/25 MHz), on OS 3.2 and 3.9.
-    With AmiNetXDuo large folder listings are cut off on slow machines
-    (the stack drops the connection); use another stack there.
+  - Tested with AmiTCP-NG on OS 3.1 (68040/25 MHz) and with NEXUS/IP on
+    OS 3.2 and 3.9.
 
 Source code and license
 -----------------------
