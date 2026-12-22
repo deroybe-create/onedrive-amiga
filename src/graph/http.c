@@ -205,8 +205,9 @@ static int ssl_write_all(SSL *ssl, const char *buf, int len)
     while (len > 0) {
         int w = SSL_write(ssl, buf, len);
         if (w <= 0) {
-            printf("Senden fehlgeschlagen: SSL_write=%d, SSL_get_error=%d, errno=%ld\n",
-                   w, SSL_get_error(ssl, w), (long)errno);
+            int e = SSL_get_error(ssl, w);
+            printf("Senden fehlgeschlagen: SSL_write=%d, SSL_get_error=%d, errno=%ld, %s\n",
+                   w, e, (long)errno, ssl_err_text());
             return -1;
         }
         buf += w;
@@ -249,8 +250,22 @@ struct od_conn {
     char *hdr;          /* Kopfzeilen, danach evtl. schon gelesene Körperdaten */
     int   pend_pos;     /* Beginn der Körperdaten im hdr-Puffer */
     int   pend_end;
+    long  rx;           /* bisher gelesene Körperbytes */
     char  title[300];   /* für die Debug-Datei */
 };
+
+/* OpenSSL-Fehlertext für die letzte Störung (z. B. "bad record mac") */
+static const char *ssl_err_text(void)
+{
+    static char ebuf[160];
+    unsigned long e = ERR_get_error();
+    if (!e)
+        return "kein OpenSSL-Fehler";
+    ERR_error_string_n(e, ebuf, sizeof(ebuf));
+    while (ERR_get_error())
+        ;
+    return ebuf;
+}
 
 static void conn_free(struct od_conn *c)
 {
@@ -396,8 +411,9 @@ int od_https_end(struct od_conn *c)
         }
         r = SSL_read(c->ssl, c->hdr + got, HDR_MAX - got);
         if (r <= 0) {
-            printf("Verbindung vorzeitig beendet (nach %d Bytes): SSL_read=%d, SSL_get_error=%d, errno=%ld\n",
-                   got, r, SSL_get_error(c->ssl, r), (long)errno);
+            int e = SSL_get_error(c->ssl, r);
+            printf("Verbindung vorzeitig beendet (nach %d Bytes): SSL_read=%d, SSL_get_error=%d, errno=%ld, %s\n",
+                   got, r, e, (long)errno, ssl_err_text());
             return -1;
         }
         got += r;
@@ -456,10 +472,27 @@ int od_https_read(struct od_conn *c, char *buf, int size)
             n = size;
         memcpy(buf, c->hdr + c->pend_pos, n);
         c->pend_pos += n;
+        c->rx += n;
         return n;
     }
     r = SSL_read(c->ssl, buf, size);
-    return r > 0 ? r : 0;   /* Server schließt am Ende: das ist das Dateiende */
+    if (r > 0) {
+        c->rx += r;
+        return r;
+    }
+    /* Server schließt am Ende: das ist das Dateiende. Ohne close_notify
+     * meldet OpenSSL 3 das als Fehler – daher nur im Diagnosemodus melden. */
+#ifdef OD_HANDLER
+    {
+#else
+    if (od_http_debug) {
+#endif
+        int e = SSL_get_error(c->ssl, r);
+        if (e != SSL_ERROR_ZERO_RETURN && !(c->length >= 0 && c->rx >= c->length))
+            printf("Lesefehler nach %ld Bytes%s: SSL_get_error=%d, errno=%ld, %s\n",
+                   c->rx, c->length >= 0 ? " (erwartet mehr)" : "", e, (long)errno, ssl_err_text());
+    }
+    return 0;
 }
 
 void od_https_close(struct od_conn *c)
