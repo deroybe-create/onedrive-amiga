@@ -60,6 +60,9 @@ Notes
     needs as much free space as the largest file you write.
   - With the option "Piktogramme" (ICONS) files without .info get default
     icons from DefIcons, which makes large folders open quickly.
+    On OS 3.0/3.1 icon images live in chip RAM, so the handler uses only one
+    image per icon there and replaces large default icons with the small
+    built-in one. For full icons on 3.1 install util/libs/IconLib_46.4.
   - Protection bits and comments are not stored by OneDrive.
   - The user interface is in German for now.
 

@@ -174,7 +174,9 @@ Typen (etwa PDF) kann man das Standardprogramm in `ENV:Sys/def_<typ>.info`
 selbst setzen. Speichert man ein Icon
 („Position speichern“), entsteht eine echte `.info` in OneDrive. Unter OS 3.1 (icon.library vor V44) liegen alle Icon-Bilder im Chip-RAM; dort
 nimmt der Handler deshalb nur ein Bild pro Icon und ersetzt große Standard-Icons
-(über 1 KB) durch das kleine eingebaute. In Shell und
+(über 1 KB) durch das kleine eingebaute. Wer unter 3.1 die vollen Icons möchte,
+installiert die icon.library von Peter Keunecke (Aminet `util/libs/IconLib_46.4`);
+sie meldet sich als V46, dann behandelt der Handler das System wie OS 3.5+. In Shell und
 Dateimanagern erscheinen die virtuellen `.info`-Dateien ebenfalls; wer das nicht
 möchte, lässt `ICONS` weg.
 
