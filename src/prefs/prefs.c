@@ -198,6 +198,7 @@ static void defaults(struct od_settings *s)
     s->cache = 120;
     s->icons = 1;
     s->debug = 0;
+    s->fullicons = 0;
 }
 
 /* Zeile im Startup-Format lesen: VOLUME=Name CACHE=120 ICONS DEBUG */
@@ -207,6 +208,7 @@ static void parse_options(const char *text, struct od_settings *s)
 
     s->icons = 0;
     s->debug = 0;
+    s->fullicons = 0;
     while (*p) {
         char word[64];
         int n = 0, quoted = 0;
@@ -233,6 +235,8 @@ static void parse_options(const char *text, struct od_settings *s)
             s->icons = 1;
         else if (ci_prefix(word, "DEBUG") && !word[5])
             s->debug = 1;
+        else if (ci_prefix(word, "FULLICONS") && !word[9])
+            s->fullicons = 1;
     }
 }
 
@@ -264,8 +268,9 @@ int prefs_save(int permanent)
     if (P.set.cache < 0)
         P.set.cache = 0;
 
-    sprintf(line, "VOLUME=\"%s\" CACHE=%ld%s%s\n", vol, (long)P.set.cache,
-            P.set.icons ? " ICONS" : "", P.set.debug ? " DEBUG" : "");
+    sprintf(line, "VOLUME=\"%s\" CACHE=%ld%s%s%s\n", vol, (long)P.set.cache,
+            P.set.icons ? " ICONS" : "", P.set.debug ? " DEBUG" : "",
+            P.set.fullicons ? " FULLICONS" : "");
 
     ensure_dir(OD_ENV_DIR);
     if (write_text("ENV:" OPT_FILE, line) < 0) {

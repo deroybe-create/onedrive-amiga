@@ -172,18 +172,20 @@ kein Standardprogramm, trägt der Handler das des übergeordneten Typs ein
 (z. B. `def_picture`), bei Bildern, Texten und Tönen sonst MultiView. Für andere
 Typen (etwa PDF) kann man das Standardprogramm in `ENV:Sys/def_<typ>.info`
 selbst setzen. Speichert man ein Icon
-(„Position speichern“), entsteht eine echte `.info` in OneDrive. Unter OS 3.1 (icon.library vor V44) liegen alle Icon-Bilder im Chip-RAM; dort
-nimmt der Handler deshalb nur ein Bild pro Icon und ersetzt große Standard-Icons
-(über 1 KB) durch das kleine eingebaute. Wer unter 3.1 die vollen Icons möchte,
-installiert die icon.library von Peter Keunecke (Aminet `util/libs/IconLib_46.4`);
-sie meldet sich als V46, dann behandelt der Handler das System wie OS 3.5+. In Shell und
+(„Position speichern“), entsteht eine echte `.info` in OneDrive. Unter OS 3.0/3.1 (Workbench vor V44) liegen alle Icon-Bilder im Chip-RAM,
+bei hunderten Dateien läuft es sonst voll. Dort nimmt der Handler deshalb nur ein
+Bild pro Icon, lässt die Merkmale weg (NewIcons-Bilder) und ersetzt große
+Standard-Icons (über 1 KB) durch das kleine eingebaute. Das gilt auch mit einer
+neueren icon.library wie IconLib 46. Wer die vollen Icons trotzdem will (z. B.
+IconLib mit Icons im Fast-RAM), setzt die Option `FULLICONS` in
+`ENVARC:onedrive-amiga/options`. In Shell und
 Dateimanagern erscheinen die virtuellen `.info`-Dateien ebenfalls; wer das nicht
 möchte, lässt `ICONS` weg.
 
 **Fehlersuche:** Im Einstellungsprogramm „Protokoll“ einschalten (oder in der
 Mountlist `Startup = "VOLUME=OneDrive DEBUG"`), dann schreibt der Handler nach
 `T:onedrive-handler.log`.
-Optionen: `VOLUME=<Name>`, `CACHE=<Sekunden>`, `ICONS`, `DEBUG`. Sie stehen in
+Optionen: `VOLUME=<Name>`, `CACHE=<Sekunden>`, `ICONS`, `DEBUG`, `FULLICONS`. Sie stehen in
 `ENVARC:onedrive-amiga/options` (vom Einstellungsprogramm) oder in der
 Startup-Zeile der Mountlist; die Datei hat Vorrang.
 

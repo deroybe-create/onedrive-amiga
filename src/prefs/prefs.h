@@ -16,6 +16,7 @@ struct od_settings {
     LONG cache;          /* Sekunden */
     int  icons;
     int  debug;
+    int  fullicons;      /* FULLICONS: volle Icons auch unter OS 3.1 (ohne Oberfläche) */
 };
 
 struct od_state {

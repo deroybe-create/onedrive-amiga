@@ -6,7 +6,7 @@
  *                 ENVARC:onedrive-amiga/options und haben Vorrang vor der
  *                 Startup-Zeile unten.
  *
- * Optionen: VOLUME=<Name>  CACHE=<Sekunden>  ICONS  DEBUG
+ * Optionen: VOLUME=<Name>  CACHE=<Sekunden>  ICONS  DEBUG  FULLICONS
  *
  * Benoetigt: TCP/IP-Stack, AmiSSL 5, filesysbox.library V54
  */

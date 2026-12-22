@@ -58,8 +58,8 @@ static long cache_secs = CACHE_SECS_DEFAULT;
 #define CHUNK_READ    32768
 #define MAX_PATH_LEN  1024
 
-#define TEMPLATE "VOLUME/K,CACHE/K/N,ICONS/S,DEBUG/S"
-enum { ARG_VOLUME, ARG_CACHE, ARG_ICONS, ARG_DEBUG, ARG_COUNT };
+#define TEMPLATE "VOLUME/K,CACHE/K/N,ICONS/S,DEBUG/S,FULLICONS/S"
+enum { ARG_VOLUME, ARG_CACHE, ARG_ICONS, ARG_DEBUG, ARG_FULLICONS, ARG_COUNT };
 
 /* ---------- Hilfen ---------- */
 
@@ -507,6 +507,9 @@ static int upload_tmp(struct ofile *f)
  */
 
 static int virtual_icons = 0;
+/* Sparsame virtuelle Icons (ein Bild, keine Merkmale, große ersetzt):
+ * unter OS 3.0/3.1 liegen Icon-Bilder im Chip-RAM */
+static int vi_sparse = 0;
 
 #define VI_MAX 40
 
@@ -695,7 +698,7 @@ static struct vicon *vi_load(const char *type)
      * im Chip-RAM ab. Bei hunderten virtuellen Icons läuft es sonst voll:
      * große Standard-Icons durch das kleine eingebaute ersetzen und nur ein
      * Bild verwenden (Auswahl durch Invertieren). */
-    if (IconBase->lib_Version < 44) {
+    if (vi_sparse) {
         /* das zweite Bild fällt unten ohnehin weg */
         long bytes = vi_image_bytes((struct Image *)d->do_Gadget.GadgetRender);
         if (bytes > VI_CHIP_LIMIT) {
@@ -739,12 +742,12 @@ have_tool:
 
         if (tool[0])
             d->do_DefaultTool = (STRPTR)tool;
-        if (IconBase->lib_Version < 44 && old_sel) {
+        if (vi_sparse && old_sel) {
             /* nur ein Bild: halbiert den Chip-RAM-Bedarf */
             d->do_Gadget.SelectRender = NULL;
             d->do_Gadget.Flags = (d->do_Gadget.Flags & ~GFLG_GADGHIGHBITS) | GFLG_GADGHCOMP;
         }
-        if (IconBase->lib_Version < 44 && old_tt) {
+        if (vi_sparse && old_tt) {
             /* NewIcons steckt seine Farbbilder in die Merkmale (IM1=, IM2=).
              * Der NewIcons-Patch wandelt sie für jedes Icon ins Chip-RAM um.
              * Virtuelle Icons brauchen keine Merkmale: weglassen. */
@@ -1720,9 +1723,18 @@ int od_handler_main(struct DosPacket *pkt)
 
     IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 37);
     IconBase = OpenLibrary((STRPTR)"icon.library", 37);
-    if (IconBase)
-        od_log("icon.library V%ld.%ld%s\n", (long)IconBase->lib_Version, (long)IconBase->lib_Revision,
-               IconBase->lib_Version < 44 ? " (Icons sparsam: ein Bild, ohne Merkmale)" : "");
+    if (IconBase) {
+        /* Workbench vor V44 = OS 3.0/3.1: Icon-Bilder liegen im Chip-RAM,
+         * auch mit einer neueren icon.library (z. B. IconLib 46). */
+        struct Library *wb = OpenLibrary((STRPTR)"workbench.library", 0);
+        long wbver = wb ? (long)wb->lib_Version : 0;
+        if (wb)
+            CloseLibrary(wb);
+        vi_sparse = (IconBase->lib_Version < 44 || wbver < 44) && !md.args[ARG_FULLICONS];
+        od_log("icon.library V%ld.%ld, workbench.library V%ld%s\n",
+               (long)IconBase->lib_Version, (long)IconBase->lib_Revision, wbver,
+               vi_sparse ? " - Icons sparsam (ein Bild, ohne Merkmale)" : "");
+    }
 
     FileSysBoxBase = OpenLibrary((STRPTR)"filesysbox.library", 54);
     if (!FileSysBoxBase) {
