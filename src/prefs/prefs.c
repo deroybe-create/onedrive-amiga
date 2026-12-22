@@ -325,11 +325,11 @@ void prefs_update_local(void)
     P.logged_in = file_exists(OD_ENVARC_DIR "/refresh_token");
 
     if (P.mounted)
-        strcpy(P.drive, DEVICE_NAME ": ist eingebunden.");
+        strcpy(P.drive, DEVICE_NAME ": eingebunden");
     else if (!file_exists("L:onedrive-handler"))
         strcpy(P.drive, "L:onedrive-handler fehlt.");
     else
-        strcpy(P.drive, DEVICE_NAME ": ist nicht eingebunden.");
+        strcpy(P.drive, DEVICE_NAME ": nicht eingebunden");
 
     if (!P.logged_in) {
         strcpy(P.account, "Nicht angemeldet");

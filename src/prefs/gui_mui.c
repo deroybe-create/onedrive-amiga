@@ -111,7 +111,7 @@ static void read_fields(void)
 
 static Object *build(void)
 {
-    static const char *const vstr = "$VER: OneDrive-Einstellungen 0.2 (22.12.2026)";
+    static const char *const vstr = "$VER: OneDrive-Einstellungen 0.3 (22.12.2026)";
 
     return ApplicationObject,
         MUIA_Application_Title,       (ULONG)"OneDrive-Einstellungen",
