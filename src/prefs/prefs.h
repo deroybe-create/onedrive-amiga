@@ -17,6 +17,7 @@ struct od_settings {
     int  icons;
     int  debug;
     int  fullicons;      /* FULLICONS: volle Icons auch unter OS 3.1 (ohne Oberfläche) */
+    int  smallicons;     /* SMALLICONS: immer sparsame Icons (ohne Oberfläche) */
 };
 
 struct od_state {

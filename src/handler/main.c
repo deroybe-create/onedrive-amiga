@@ -58,8 +58,8 @@ static long cache_secs = CACHE_SECS_DEFAULT;
 #define CHUNK_READ    32768
 #define MAX_PATH_LEN  1024
 
-#define TEMPLATE "VOLUME/K,CACHE/K/N,ICONS/S,DEBUG/S,FULLICONS/S"
-enum { ARG_VOLUME, ARG_CACHE, ARG_ICONS, ARG_DEBUG, ARG_FULLICONS, ARG_COUNT };
+#define TEMPLATE "VOLUME/K,CACHE/K/N,ICONS/S,DEBUG/S,FULLICONS/S,SMALLICONS/S"
+enum { ARG_VOLUME, ARG_CACHE, ARG_ICONS, ARG_DEBUG, ARG_FULLICONS, ARG_SMALLICONS, ARG_COUNT };
 
 /* ---------- Hilfen ---------- */
 
@@ -772,7 +772,18 @@ have_tool:
              * Virtuelle Icons brauchen keine Merkmale: weglassen. */
             d->do_ToolTypes = NULL;
         }
-        if (PutDiskObject((STRPTR)tmp, d)) {
+        int put_ok;
+        if (vi_sparse && IconBase->lib_Version >= 44) {
+            /* Farbbilder (GlowIcons) und NewIcons-Daten nicht mitschreiben */
+            struct TagItem pt[4];
+            pt[0].ti_Tag = ICONPUTA_DropChunkyIconImage;  pt[0].ti_Data = TRUE;
+            pt[1].ti_Tag = ICONPUTA_DropNewIconToolTypes; pt[1].ti_Data = TRUE;
+            pt[2].ti_Tag = ICONPUTA_NotifyWorkbench;      pt[2].ti_Data = FALSE;
+            pt[3].ti_Tag = TAG_END;                       pt[3].ti_Data = 0;
+            put_ok = PutIconTagList((STRPTR)tmp, d, pt);
+        } else
+            put_ok = PutDiskObject((STRPTR)tmp, d);
+        if (put_ok) {
             vi_read_file(tmpinfo, v);
             DeleteFile((STRPTR)tmpinfo);
             if (tool[0])
@@ -1750,7 +1761,10 @@ int od_handler_main(struct DosPacket *pkt)
         if (wb)
             CloseLibrary(wb);
         vi_full_forced = md.args[ARG_FULLICONS] != 0;
-        vi_sparse = (IconBase->lib_Version < 44 || wbver < 44) && !vi_full_forced;
+        /* Bis einschließlich OS 3.9 (icon.library 44/45) landen die Bilder im
+         * Chip-RAM, erst ab icon.library 46 (IconLib, OS 3.2) nicht mehr. */
+        vi_sparse = md.args[ARG_SMALLICONS] ||
+                    ((IconBase->lib_Version < 46 || wbver < 44) && !vi_full_forced);
         od_log("icon.library V%ld.%ld, workbench.library V%ld%s\n",
                (long)IconBase->lib_Version, (long)IconBase->lib_Revision, wbver,
                vi_sparse ? " - Icons sparsam (ein Bild, ohne Merkmale)" : "");

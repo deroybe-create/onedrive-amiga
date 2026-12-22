@@ -2,7 +2,7 @@ Short:        Microsoft OneDrive as an AmigaDOS drive
 Author:       deroybe
 Uploader:     deroybe <oybe@gmx.de>
 Type:         comm/net
-Version:      0.11
+Version:      0.12
 Architecture: m68k-amigaos >= 3.1.0
 Distribution: Aminet
 Requires:     util/libs/AmiSSL-5.x-OS3.lha, util/libs/filesysbox.m68k-amigaos.lha, a TCP/IP stack
@@ -60,10 +60,10 @@ Notes
     needs as much free space as the largest file you write.
   - With the option "Piktogramme" (ICONS) files without .info get default
     icons from DefIcons, which makes large folders open quickly.
-    On OS 3.0/3.1, and on any Workbench screen without a graphics card, icon
-    images live in chip RAM, so the handler uses only one image per icon there, drops NewIcons data and replaces large default
-    icons with the small built-in one. To get full icons anyway (e.g. with
-    IconLib keeping icons in fast RAM) add FULLICONS to
+    Up to OS 3.9 (icon.library below V46) icon images live in chip RAM, so
+    the handler uses only one plain image per icon there and replaces large
+    default icons with the small built-in one. OS 3.2 and IconLib 46 get the
+    full icons. Override with FULLICONS or SMALLICONS in
     ENVARC:onedrive-amiga/options.
   - Protection bits and comments are not stored by OneDrive.
   - The user interface is in German for now.
