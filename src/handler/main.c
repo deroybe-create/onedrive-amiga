@@ -735,6 +735,7 @@ have_tool:
         sprintf(tmpinfo, "%s.info", tmp);
         APTR old_sel = d->do_Gadget.SelectRender;
         UWORD old_flags = d->do_Gadget.Flags;
+        STRPTR *old_tt = d->do_ToolTypes;
 
         if (tool[0])
             d->do_DefaultTool = (STRPTR)tool;
@@ -742,6 +743,12 @@ have_tool:
             /* nur ein Bild: halbiert den Chip-RAM-Bedarf */
             d->do_Gadget.SelectRender = NULL;
             d->do_Gadget.Flags = (d->do_Gadget.Flags & ~GFLG_GADGHIGHBITS) | GFLG_GADGHCOMP;
+        }
+        if (IconBase->lib_Version < 44 && old_tt) {
+            /* NewIcons steckt seine Farbbilder in die Merkmale (IM1=, IM2=).
+             * Der NewIcons-Patch wandelt sie für jedes Icon ins Chip-RAM um.
+             * Virtuelle Icons brauchen keine Merkmale: weglassen. */
+            d->do_ToolTypes = NULL;
         }
         if (PutDiskObject((STRPTR)tmp, d)) {
             vi_read_file(tmpinfo, v);
@@ -752,6 +759,7 @@ have_tool:
         d->do_DefaultTool = old;
         d->do_Gadget.SelectRender = old_sel;
         d->do_Gadget.Flags = old_flags;
+        d->do_ToolTypes = old_tt;
     }
     FreeDiskObject(d);
     return v->len ? v : NULL;
