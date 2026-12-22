@@ -1,0 +1,100 @@
+Short:        Microsoft OneDrive as an AmigaDOS drive
+Author:       deroybe
+Uploader:     deroybe <E-MAIL-ADRESSE EINTRAGEN>
+Type:         comm/net
+Version:      0.7
+Architecture: m68k-amigaos >= 3.1.0
+Distribution: Aminet
+Requires:     util/libs/AmiSSL-5.x-OS3.lha, util/libs/filesysbox.m68k-amigaos.lha, a TCP/IP stack
+Kurz:         Microsoft OneDrive als AmigaDOS-Laufwerk
+
+onedrive-amiga
+==============
+
+(Deutsch weiter unten)
+
+Your Microsoft OneDrive appears as the drive ONEDRIVE: and can be used from
+Workbench, the Shell and file managers such as Directory Opus: browse folders,
+open, copy, rename and delete files - no separate browser program needed.
+
+Contents
+--------
+
+  L/onedrive-handler              the file system (based on filesysbox)
+  Storage/DOSDrivers/ONEDRIVE     driver file (mountlist)
+  Prefs/OneDrive-Einstellungen    settings program: log in, options, mount
+                                  (MUI if installed, otherwise GadTools)
+  C/od-auth od-ls od-get od-put   optional shell tools
+  Install-OneDrive                installer script
+
+Requirements
+------------
+
+  - AmigaOS 3.1 or newer, 68020 or better
+  - TCP/IP stack (Roadshow, AmiTCP, Miami, ...)
+  - AmiSSL 5
+  - filesysbox.library V54
+  - a Microsoft account (personal or work/school)
+
+Installation
+------------
+
+  1. Double-click Install-OneDrive.
+  2. Start SYS:Prefs/OneDrive-Einstellungen and click "Anmelden" (log in).
+     A short code appears. Open the shown address on your phone or PC,
+     enter the code and confirm.
+  3. Click "Einbinden" (mount). OneDrive appears on the Workbench.
+     Tick "Beim Systemstart einbinden" to mount it automatically at boot.
+
+Notes
+-----
+
+  - Login uses the OAuth device code flow. Your Microsoft password is never
+    entered on the Amiga. The tokens are stored in ENVARC:onedrive-amiga/.
+    "Abmelden" (log out) deletes them.
+  - TLS is CPU-heavy: on a plain 68020/030 transfers are slow, on fast
+    accelerators and emulators they reach several MB/s.
+  - Folder contents are cached for 2 minutes (adjustable). Changes made on
+    other devices show up after that.
+  - Written files are kept in T: and uploaded when the file is closed. T:
+    needs as much free space as the largest file you write.
+  - With the option "Piktogramme" (ICONS) files without .info get default
+    icons from DefIcons, which makes large folders open quickly.
+  - Protection bits and comments are not stored by OneDrive.
+  - The user interface is in German for now.
+
+Source code and license
+-----------------------
+
+  MIT license. Source: https://github.com/deroybe-create/onedrive-amiga
+
+OneDrive and Microsoft are trademarks of Microsoft Corporation. This project
+is not affiliated with or endorsed by Microsoft.
+
+
+Deutsch
+=======
+
+Dein Microsoft OneDrive erscheint als Laufwerk ONEDRIVE: und lässt sich aus
+der Workbench, der Shell und Dateimanagern wie Directory Opus benutzen:
+Ordner ansehen, Dateien öffnen, kopieren, umbenennen und löschen.
+
+Voraussetzungen: AmigaOS 3.1 oder neuer, 68020+, TCP/IP-Stack, AmiSSL 5,
+filesysbox.library V54 und ein Microsoft-Konto.
+
+Installation:
+
+  1. Install-OneDrive doppelklicken.
+  2. SYS:Prefs/OneDrive-Einstellungen starten, "Anmelden" klicken, die
+     angezeigte Seite am Handy oder PC öffnen, Code eingeben, bestätigen.
+  3. "Einbinden" klicken. Mit "Beim Systemstart einbinden" kommt das
+     Laufwerk bei jedem Start von selbst.
+
+Das Microsoft-Passwort wird nie am Amiga eingegeben. Die Anmeldedaten liegen
+in ENVARC:onedrive-amiga/ und werden mit "Abmelden" gelöscht.
+
+Hinweise: Ordnerinhalte werden 2 Minuten zwischengespeichert. Geschriebene
+Dateien landen erst in T: und werden beim Schließen hochgeladen. Schutzbits
+und Kommentare speichert OneDrive nicht.
+
+Quelltext (MIT-Lizenz): https://github.com/deroybe-create/onedrive-amiga

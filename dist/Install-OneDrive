@@ -1,0 +1,100 @@
+; Install-OneDrive - Installer-Skript fuer onedrive-amiga
+; Laeuft mit dem Installer ab AmigaOS 3.1 (V42). Deutsch oder Englisch je nach Sprache.
+
+(set @app-name "onedrive-amiga")
+(set @default-dest "SYS:")
+
+(if (= @language "deutsch")
+  (
+    (set #os "onedrive-amiga benötigt AmigaOS 3.1 oder neuer.")
+    (set #welcome "Willkommen bei onedrive-amiga.\n\nMicrosoft OneDrive als Laufwerk ONEDRIVE: für Workbench, Shell und Directory Opus.")
+    (set #miss1 "Folgendes fehlt noch und muss vor der Benutzung installiert werden:\n")
+    (set #miss2 "\n\nAußerdem wird ein TCP/IP-Stack benötigt. Die Installation kann trotzdem fortgesetzt werden.")
+    (set #p_handler "Handler nach L: kopieren")
+    (set #p_driver "Treiberdatei nach SYS:Storage/DOSDrivers kopieren")
+    (set #p_prefs "Einstellungsprogramm nach SYS:Prefs kopieren")
+    (set #q_tools "Sollen auch die Shell-Werkzeuge od-auth, od-ls, od-get und od-put nach C: kopiert werden?\n\n(Für das Laufwerk werden sie nicht gebraucht.)")
+    (set #h_tools "Die Werkzeuge erlauben Anmelden, Auflisten, Herunter- und Hochladen in der Shell.")
+    (set #yes "Ja")
+    (set #no "Nein")
+    (set #done "Fertig.\n\nStarte jetzt SYS:Prefs/OneDrive-Einstellungen:\n1. Anmelden (Code am Handy oder PC bestätigen)\n2. Einbinden\n\nDanach erscheint OneDrive auf der Workbench.")
+  )
+  (
+    (set #os "onedrive-amiga needs AmigaOS 3.1 or newer.")
+    (set #welcome "Welcome to onedrive-amiga.\n\nMicrosoft OneDrive as drive ONEDRIVE: for Workbench, Shell and Directory Opus.")
+    (set #miss1 "The following is missing and must be installed before use:\n")
+    (set #miss2 "\n\nA TCP/IP stack is needed as well. Installation can continue anyway.")
+    (set #p_handler "Copying handler to L:")
+    (set #p_driver "Copying driver file to SYS:Storage/DOSDrivers")
+    (set #p_prefs "Copying settings program to SYS:Prefs")
+    (set #q_tools "Also copy the shell tools od-auth, od-ls, od-get and od-put to C:?\n\n(They are not needed for the drive.)")
+    (set #h_tools "The tools allow login, listing, download and upload from the shell.")
+    (set #yes "Yes")
+    (set #no "No")
+    (set #done "Done.\n\nNow start SYS:Prefs/OneDrive-Einstellungen:\n1. Anmelden (log in, confirm the code on your phone or PC)\n2. Einbinden (mount)\n\nOneDrive then appears on the Workbench.")
+  )
+)
+
+; ---------- Betriebssystem ----------
+(if (< (/ (getversion "exec.library" (resident)) 65536) 40)
+  (abort #os))
+
+(welcome #welcome)
+
+; ---------- Voraussetzungen pruefen ----------
+(set #missing "")
+(if (not (exists "LIBS:amisslmaster.library"))
+  (set #missing (cat #missing "\n- AmiSSL 5 (Aminet: util/libs/AmiSSL-5.x-OS3.lha)")))
+(if (not (exists "LIBS:filesysbox.library"))
+  (set #missing (cat #missing "\n- filesysbox.library V54 (Aminet: util/libs/filesysbox.m68k-amigaos.lha)")))
+(if (> (strlen #missing) 0)
+  (message (cat #miss1 #missing #miss2)))
+
+(complete 10)
+
+; ---------- Handler ----------
+(copyfiles
+  (prompt #p_handler)
+  (help @copyfiles-help)
+  (source "L/onedrive-handler")
+  (dest "L:"))
+(complete 30)
+
+; ---------- Treiberdatei ----------
+; Eine vorhandene Treiberdatei (eventuell mit eigenen Einstellungen) bleibt erhalten.
+(if (and (not (exists "DEVS:DOSDrivers/ONEDRIVE")) (not (exists "SYS:Storage/DOSDrivers/ONEDRIVE")))
+  (copyfiles
+    (prompt #p_driver)
+    (help @copyfiles-help)
+    (source "Storage/DOSDrivers/ONEDRIVE")
+    (dest "SYS:Storage/DOSDrivers")
+    (infos)))
+(complete 50)
+
+; ---------- Einstellungsprogramm ----------
+(copyfiles
+  (prompt #p_prefs)
+  (help @copyfiles-help)
+  (source "Prefs/OneDrive-Einstellungen")
+  (dest "SYS:Prefs")
+  (infos))
+(complete 70)
+
+; ---------- Shell-Werkzeuge (freiwillig) ----------
+(if (askbool
+      (prompt #q_tools)
+      (help #h_tools)
+      (choices #yes #no)
+      (default 0))
+  (copyfiles
+    (prompt "C:")
+    (help @copyfiles-help)
+    (source "C")
+    (dest "C:")
+    (all)))
+(complete 90)
+
+; ---------- Fertig ----------
+(message #done)
+(complete 100)
+(exit (quiet))

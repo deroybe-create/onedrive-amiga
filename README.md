@@ -25,7 +25,7 @@ src/tools/     Kommandozeilen-Werkzeuge (od-ls, od-get, od-put)
 src/handler/   DOS-Handler ONEDRIVE: (filesysbox)
 src/prefs/     Einstellungsprogramm (GadTools, wahlweise MUI)
 include/       gemeinsame Header
-dist/          Mountlist (ONEDRIVE), später Icons und Installer
+dist/          Treiberdatei, Icons, Installer-Skript, Aminet-Readme
 ```
 
 ## Bauen
@@ -38,6 +38,18 @@ make TOOLCHAIN=/pfad/zur/toolchain AMISSL=/pfad/zum/AmiSSL-SDK
 
 `AMISSL` kann entfallen, wenn die AmiSSL-Header schon in der Toolchain liegen.
 Mit vbcc: `make COMPILER=vbcc NDK=... AMISSL=...`
+
+## Paket für die Veröffentlichung
+
+```
+make dist
+```
+
+legt `build/onedrive-amiga.lha` und `build/onedrive-amiga.readme` an (Aminet-Format).
+Das Archiv enthält Handler, Treiberdatei, Einstellungsprogramm, Shell-Werkzeuge
+und das Installer-Skript `Install-OneDrive` mit Icons. Zum Packen wird ein `lha`
+gebraucht (Debian: `jlha-utils`); fehlt es, liegt der Inhalt ungepackt in
+`build/dist/onedrive-amiga/`.
 
 ## Einstellungsprogramm (OneDrive-Einstellungen)
 

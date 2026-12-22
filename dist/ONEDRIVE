@@ -1,21 +1,14 @@
-/* Mountlist für onedrive-amiga
+/* ONEDRIVE: - OneDrive als Laufwerk (onedrive-amiga)
  *
- * Solange der Handler getestet wird: NICHT nach DEVS:DOSDrivers legen
- * (dort wird er bei jedem Start eingebunden), sondern von Hand einbinden:
- *   Copy ONEDRIVE SYS:Storage/DOSDrivers/
- *   Mount ONEDRIVE:
- * (Mount sucht selbst in DEVS:DOSDrivers und SYS:Storage/DOSDrivers.)
+ * Einbinden:      Doppelklick auf dieses Icon, oder in der Shell: Mount ONEDRIVE:
+ * Beim Booten:    im Programm OneDrive-Einstellungen "Beim Systemstart einbinden"
+ * Einstellungen:  im Programm OneDrive-Einstellungen. Sie stehen in
+ *                 ENVARC:onedrive-amiga/options und haben Vorrang vor der
+ *                 Startup-Zeile unten.
  *
- * Voraussetzungen: TCP/IP-Stack, AmiSSL 5, filesysbox.library (V54),
- * vorher einmal in der Shell "od-auth" zum Anmelden.
+ * Optionen: VOLUME=<Name>  CACHE=<Sekunden>  ICONS  DEBUG
  *
- * Startup-Optionen:
- *   VOLUME=<Name>   Name des Laufwerks auf der Workbench (Standard: OneDrive)
- *   CACHE=<Sek.>    wie lange ein Ordnerinhalt gilt (Standard: 120)
- *   ICONS           Standard-Icons für Dateien ohne .info anzeigen
- *                   (aus ENV:Sys/def_<typ>.info) – macht Workbench-Fenster
- *                   schnell, weil die Dateien nicht geöffnet werden müssen
- *   DEBUG           Protokoll nach T:onedrive-handler.log
+ * Benoetigt: TCP/IP-Stack, AmiSSL 5, filesysbox.library V54
  */
 Handler   = L:onedrive-handler
 StackSize = 65536

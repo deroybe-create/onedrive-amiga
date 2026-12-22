@@ -87,7 +87,7 @@ HCFLAGS  = $(CFLAGS) -DOD_HANDLER -fno-builtin-printf -fno-builtin-puts -fno-bui
            -I$(FILESYSBOX)/include
 HLDFLAGS = -noixemul -nostartfiles -m68020 -s -Wl,-Map=$(BUILD)/onedrive-handler.map
 
-.PHONY: all tools auth ls get put handler prefs clean fbxcheck
+.PHONY: all tools auth ls get put handler prefs dist clean fbxcheck
 
 all: tools handler prefs
 
@@ -154,6 +154,28 @@ $(BUILD)/h/%.o: src/%.c
 $(BUILD)/%.o: src/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
+
+# Archiv für die Veröffentlichung: build/onedrive-amiga.lha
+# (braucht ein lha zum Packen, unter Debian z. B. das Paket "jlha-utils")
+DIST = $(BUILD)/dist/onedrive-amiga
+
+dist: all
+	rm -rf $(BUILD)/dist
+	mkdir -p $(DIST)/L $(DIST)/C $(DIST)/Prefs $(DIST)/Storage/DOSDrivers
+	cp $(BUILD)/onedrive-handler $(DIST)/L/
+	cp $(BUILD)/od-auth $(BUILD)/od-ls $(BUILD)/od-get $(BUILD)/od-put $(DIST)/C/
+	cp $(BUILD)/OneDrive-Einstellungen dist/OneDrive-Einstellungen.info $(DIST)/Prefs/
+	cp dist/ONEDRIVE dist/ONEDRIVE.info $(DIST)/Storage/DOSDrivers/
+	cp dist/Install-OneDrive dist/Install-OneDrive.info $(DIST)/
+	cp dist/onedrive-amiga.readme LICENSE $(DIST)/
+	cp dist/onedrive-amiga.readme $(BUILD)/
+	@if command -v lha >/dev/null 2>&1; then \
+	  rm -f $(BUILD)/onedrive-amiga.lha; \
+	  (cd $(BUILD)/dist && lha a ../onedrive-amiga.lha onedrive-amiga) && \
+	  echo "Fertig: $(BUILD)/onedrive-amiga.lha und $(BUILD)/onedrive-amiga.readme"; \
+	else \
+	  echo "Kein lha gefunden. Der Inhalt liegt in $(DIST)"; \
+	  echo "(zum Packen z. B.: sudo apt install jlha-utils)"; fi
 
 clean:
 	rm -rf $(BUILD)
