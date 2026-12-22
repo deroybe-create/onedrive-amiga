@@ -23,6 +23,7 @@ src/auth/      Anmelde-Tool (Device Code Flow, Token speichern/erneuern)
 src/graph/     HTTP, JSON, Token, OneDrive-Operationen (gemeinsam genutzt)
 src/tools/     Kommandozeilen-Werkzeuge (od-ls, od-get, od-put)
 src/handler/   DOS-Handler ONEDRIVE: (filesysbox)
+src/prefs/     Einstellungsprogramm (GadTools, wahlweise MUI)
 include/       gemeinsame Header
 dist/          Mountlist (ONEDRIVE), später Icons und Installer
 ```
@@ -38,7 +39,31 @@ make TOOLCHAIN=/pfad/zur/toolchain AMISSL=/pfad/zum/AmiSSL-SDK
 `AMISSL` kann entfallen, wenn die AmiSSL-Header schon in der Toolchain liegen.
 Mit vbcc: `make COMPILER=vbcc NDK=... AMISSL=...`
 
-## Anmelden (od-auth)
+## Einstellungsprogramm (OneDrive-Einstellungen)
+
+Das Programm ist der einfachste Weg zum Laufwerk: anmelden, Optionen setzen,
+einbinden – ohne Shell.
+
+- **Konto:** Anmelden (der Code erscheint in einem Fenster und wird am Handy
+  oder PC bestätigt), Abmelden, angemeldeter Name und belegter Speicher.
+- **Laufwerk:** Volume-Name, Ordner-Cache, Piktogramme (`ICONS`), Protokoll
+  (`DEBUG`), „Beim Systemstart einbinden“ (legt die Treiberdatei nach
+  `DEVS:DOSDrivers` bzw. holt sie zurück nach `SYS:Storage/DOSDrivers`) und
+  ein Knopf zum sofortigen Einbinden.
+- **Speichern** schreibt nach `ENVARC:onedrive-amiga/options` und
+  `ENV:onedrive-amiga/options`, **Benutzen** nur nach `ENV:`. Diese Datei hat
+  Vorrang vor der Startup-Zeile der Mountlist. Ist das Laufwerk schon
+  eingebunden, gelten Änderungen nach dem nächsten Neustart.
+
+Mit installiertem MUI erscheint die MUI-Oberfläche, sonst GadTools (ab OS 3.0).
+Aus der Shell erzwingt `OneDrive-Einstellungen GADTOOLS` die GadTools-Fassung.
+
+**Bauen:** `make prefs`. Die MUI-Fassung wird mitgebaut, wenn die MUI-Header
+(`libraries/mui.h`, `proto/muimaster.h`) und `libamiga.a` in der Toolchain
+liegen; sonst entsteht nur die GadTools-Fassung. Eigene MUI-Header:
+`make prefs MUIINC=/pfad/zum/MUI/include`, abschalten mit `MUI=0`.
+
+## Anmelden in der Shell (od-auth)
 
 ```
 od-auth            neue Anmeldung: Code erscheint, am Handy/PC bestätigen
@@ -86,7 +111,7 @@ Directory Opus.
 
 **Voraussetzungen:** TCP/IP-Stack, AmiSSL 5,
 [filesysbox.library](https://aminet.net/package/util/libs/filesysbox.m68k-amigaos)
-ab V54, und einmal `od-auth` zum Anmelden.
+ab V54, und einmal anmelden (OneDrive-Einstellungen oder `od-auth`).
 
 **Installation:**
 
@@ -107,8 +132,8 @@ make handler
 
 **So arbeitet er:**
 
-- Ordnerinhalte werden 2 Minuten zwischengespeichert (`CACHE=<Sekunden>` in der
-  Mountlist). Änderungen, die man an einem anderen Gerät macht, erscheinen also
+- Ordnerinhalte werden 2 Minuten zwischengespeichert (`CACHE=<Sekunden>`,
+  einstellbar). Änderungen, die man an einem anderen Gerät macht, erscheinen also
   mit etwas Verzögerung; eigene Änderungen vom Amiga sofort.
 - Lesen: Die Datei wird ab der gewünschten Stelle gestreamt, nicht vorab
   komplett geladen. Die ersten 2 KB von bis zu 1024 Dateien werden
@@ -139,9 +164,12 @@ selbst setzen. Speichert man ein Icon
 Dateimanagern erscheinen die virtuellen `.info`-Dateien ebenfalls; wer das nicht
 möchte, lässt `ICONS` weg.
 
-**Fehlersuche:** In der Mountlist `Startup = "VOLUME=OneDrive DEBUG"` setzen,
-dann schreibt der Handler nach `T:onedrive-handler.log`.
-Startup-Optionen: `VOLUME=<Name>`, `CACHE=<Sekunden>`, `ICONS`, `DEBUG`.
+**Fehlersuche:** Im Einstellungsprogramm „Protokoll“ einschalten (oder in der
+Mountlist `Startup = "VOLUME=OneDrive DEBUG"`), dann schreibt der Handler nach
+`T:onedrive-handler.log`.
+Optionen: `VOLUME=<Name>`, `CACHE=<Sekunden>`, `ICONS`, `DEBUG`. Sie stehen in
+`ENVARC:onedrive-amiga/options` (vom Einstellungsprogramm) oder in der
+Startup-Zeile der Mountlist; die Datei hat Vorrang.
 
 ## Fahrplan
 
@@ -149,8 +177,8 @@ Startup-Optionen: `VOLUME=<Name>`, `CACHE=<Sekunden>`, `ICONS`, `DEBUG`.
 2. ✓ `od-ls` – Ordner auflisten
 3. ✓ `od-get` – Datei herunterladen (Streaming, Umleitungen)
 4. ✓ `od-put` – Datei hochladen (kleine Dateien direkt, große in Teilen)
-5. DOS-Handler `ONEDRIVE:` – nutzbar aus Workbench, Shell und Directory Opus (erste Version, wird getestet)
-6. Einstellungsfenster: GadTools, wahlweise MUI
+5. ✓ DOS-Handler `ONEDRIVE:` – nutzbar aus Workbench, Shell und Directory Opus
+6. Einstellungsprogramm: GadTools, wahlweise MUI (erste Version, wird getestet)
 
 Zielsystem: AmigaOS 3.1 oder neuer, 68020+.
 

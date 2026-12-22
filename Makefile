@@ -40,6 +40,7 @@ AUTH_SRC    = $(wildcard src/auth/*.c) $(GRAPH_SRC)
 LS_SRC      = src/tools/od_ls.c $(GRAPH_SRC)
 GET_SRC     = src/tools/od_get.c $(GRAPH_SRC)
 PUT_SRC     = src/tools/od_put.c $(GRAPH_SRC)
+PREFS_SRC   = src/prefs/main.c src/prefs/prefs.c src/prefs/gui_gt.c src/prefs/gui_mui.c $(GRAPH_SRC)
 # Handler: start.c muss als erstes gelinkt werden (Einstiegspunkt)
 HANDLER_SRC = src/handler/start.c src/handler/entry.c src/handler/main.c src/handler/support.c $(GRAPH_SRC)
 
@@ -48,6 +49,40 @@ LS_OBJ      = $(patsubst src/%.c,$(BUILD)/%.o,$(LS_SRC))
 GET_OBJ     = $(patsubst src/%.c,$(BUILD)/%.o,$(GET_SRC))
 PUT_OBJ     = $(patsubst src/%.c,$(BUILD)/%.o,$(PUT_SRC))
 HANDLER_OBJ = $(patsubst src/%.c,$(BUILD)/h/%.o,$(HANDLER_SRC))
+PREFS_OBJ   = $(patsubst src/%.c,$(BUILD)/p/%.o,$(PREFS_SRC))
+
+# Einstellungsprogramm: MUI-Oberfläche nur, wenn die MUI-Header und libamiga
+# (für DoMethod) da sind. Sonst nur GadTools. Erzwingen: make MUI=0 / MUI=1,
+# eigene MUI-Header: make MUIINC=/pfad/zum/MUI/include
+MUIINC   ?=
+ifeq ($(COMPILER),vbcc)
+  MUI     ?= 0
+else
+  MUI_H    = $(wildcard $(TOOLCHAIN)/m68k-amigaos/include/libraries/mui.h \
+                        $(TOOLCHAIN)/m68k-amigaos/ndk-include/libraries/mui.h \
+                        $(TOOLCHAIN)/m68k-amigaos/sys-include/libraries/mui.h)
+  ifneq ($(MUIINC),)
+    MUI_H += $(wildcard $(MUIINC)/libraries/mui.h)
+  endif
+  LIBAMIGA = $(wildcard $(TOOLCHAIN)/m68k-amigaos/lib/libamiga.a $(TOOLCHAIN)/m68k-amigaos/libnix/lib/libamiga.a)
+  ifneq ($(strip $(MUI_H)),)
+    ifneq ($(strip $(LIBAMIGA)),)
+      MUI ?= 1
+    endif
+  endif
+  MUI ?= 0
+endif
+# Die Netzwerkfunktionen melden Fehler mit printf; das Einstellungsprogramm
+# fängt sie ab und zeigt sie im Fenster (prefs.c)
+PCFLAGS  = $(CFLAGS) -fno-builtin-printf -fno-builtin-puts -fno-builtin-putchar -Isrc/prefs
+PLIBS    = $(LIBS)
+ifeq ($(MUI),1)
+  PCFLAGS += -DOD_MUI
+  PLIBS   += -lamiga
+  ifneq ($(MUIINC),)
+    PCFLAGS += -idirafter $(MUIINC)
+  endif
+endif
 
 # Der Handler läuft ohne Startroutine der C-Bibliothek: kein printf->puts-Umbau,
 # eigene Speicher- und Ausgabefunktionen (support.c)
@@ -56,9 +91,9 @@ HCFLAGS  = $(CFLAGS) -DOD_HANDLER -fno-builtin-printf -fno-builtin-puts -fno-bui
            -I$(FILESYSBOX)/include
 HLDFLAGS = -noixemul -nostartfiles -m68020 -s -Wl,-Map=$(BUILD)/onedrive-handler.map
 
-.PHONY: all tools auth ls get put handler clean fbxcheck
+.PHONY: all tools auth ls get put handler prefs clean fbxcheck
 
-all: tools handler
+all: tools handler prefs
 
 tools: auth ls get put
 
@@ -71,6 +106,8 @@ get: $(BUILD)/od-get
 put: $(BUILD)/od-put
 
 handler: $(BUILD)/onedrive-handler
+
+prefs: $(BUILD)/OneDrive-Einstellungen
 
 $(BUILD)/od-auth: $(AUTH_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LIBS)
@@ -100,6 +137,15 @@ $(BUILD)/onedrive-handler: $(HANDLER_OBJ)
 	  echo "*** FEHLER: startup liegt nicht am Programmanfang:"; \
 	  grep -m1 " startup$$" $(BUILD)/onedrive-handler.map; \
 	  rm -f $@; exit 1; fi
+
+$(BUILD)/OneDrive-Einstellungen: $(PREFS_OBJ)
+	$(CC) $(LDFLAGS) -o $@ $^ $(PLIBS)
+	@if [ "$(MUI)" = "1" ]; then echo "Einstellungsprogramm: MUI und GadTools"; \
+	else echo "Einstellungsprogramm: nur GadTools (MUI-Header oder libamiga nicht gefunden)"; fi
+
+$(BUILD)/p/%.o: src/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(PCFLAGS) -c -o $@ $<
 
 $(BUILD)/h/handler/start.o: src/handler/start.c
 	@mkdir -p $(dir $@)

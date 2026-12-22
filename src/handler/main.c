@@ -1514,7 +1514,8 @@ static void *od_init(struct fuse_conn_info *conn)
         md.token_ok = 1;
     if (!md.token_ok)
         request("Nicht bei OneDrive angemeldet.\n"
-                "Bitte in der Shell zuerst od-auth starten.");
+                "Bitte mit OneDrive-Einstellungen anmelden\n"
+                "(oder in der Shell od-auth starten).");
     return &md;
 }
 
@@ -1588,6 +1589,38 @@ static struct RDArgs *read_startup(const char *startup)
     return rda;
 }
 
+/* ENV:onedrive-amiga/options, sonst ENVARC:. Beim Systemstart kann ENV:
+ * noch fehlen – deshalb keine "Bitte Datenträger einlegen"-Fenster. */
+static int read_options(char *buf, int size)
+{
+    static const char *const files[] = {
+        "ENV:onedrive-amiga/options", "ENVARC:onedrive-amiga/options" };
+    struct Process *me = (struct Process *)FindTask(NULL);
+    APTR old = me->pr_WindowPtr;
+    LONG n = -1;
+    int i;
+
+    me->pr_WindowPtr = (APTR)-1;
+    for (i = 0; i < 2 && n <= 0; i++) {
+        BPTR fh = Open((STRPTR)files[i], MODE_OLDFILE);
+        if (fh) {
+            n = Read(fh, buf, size - 1);
+            Close(fh);
+        }
+    }
+    me->pr_WindowPtr = old;
+    if (n <= 0)
+        return 0;
+    buf[n] = 0;
+    /* nur die erste Zeile */
+    for (i = 0; buf[i]; i++)
+        if (buf[i] == '\n' || buf[i] == '\r') {
+            buf[i] = 0;
+            break;
+        }
+    return i;
+}
+
 int od_handler_main(struct DosPacket *pkt)
 {
     struct DeviceNode *dn = (struct DeviceNode *)BADDR(pkt->dp_Arg3);
@@ -1608,6 +1641,12 @@ int od_handler_main(struct DosPacket *pkt)
         startup = sbuf;
         dn->dn_Startup = 0;
     }
+    /* Einstellungen aus dem Programm OneDrive-Einstellungen haben Vorrang */
+    {
+        static char obuf[256];
+        if (read_options(obuf, sizeof(obuf)) > 0)
+            startup = obuf;
+    }
     md.rda = read_startup(startup);
     if (md.args[ARG_VOLUME])
         strncpy(md.volume, (const char *)md.args[ARG_VOLUME], sizeof(md.volume) - 1);
@@ -1618,6 +1657,7 @@ int od_handler_main(struct DosPacket *pkt)
     if (md.args[ARG_CACHE] && *(LONG *)md.args[ARG_CACHE] >= 0)
         cache_secs = *(LONG *)md.args[ARG_CACHE];
     od_log("onedrive-handler startet, Volume %s, Ordner-Cache %ld s\n", md.volume, cache_secs);
+    od_log("Optionen: %s\n", startup);
 
     IntuitionBase = (struct IntuitionBase *)OpenLibrary((STRPTR)"intuition.library", 37);
     IconBase = OpenLibrary((STRPTR)"icon.library", 37);
