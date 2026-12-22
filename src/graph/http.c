@@ -200,6 +200,19 @@ static long tcp_connect(const char *host, int port)
     return s;
 }
 
+/* OpenSSL-Fehlertext für die letzte Störung (z. B. "bad record mac") */
+static const char *ssl_err_text(void)
+{
+    static char ebuf[160];
+    unsigned long e = ERR_get_error();
+    if (!e)
+        return "kein OpenSSL-Fehler";
+    ERR_error_string_n(e, ebuf, sizeof(ebuf));
+    while (ERR_get_error())
+        ;
+    return ebuf;
+}
+
 static int ssl_write_all(SSL *ssl, const char *buf, int len)
 {
     while (len > 0) {
@@ -254,18 +267,6 @@ struct od_conn {
     char  title[300];   /* für die Debug-Datei */
 };
 
-/* OpenSSL-Fehlertext für die letzte Störung (z. B. "bad record mac") */
-static const char *ssl_err_text(void)
-{
-    static char ebuf[160];
-    unsigned long e = ERR_get_error();
-    if (!e)
-        return "kein OpenSSL-Fehler";
-    ERR_error_string_n(e, ebuf, sizeof(ebuf));
-    while (ERR_get_error())
-        ;
-    return ebuf;
-}
 
 static void conn_free(struct od_conn *c)
 {
