@@ -453,9 +453,10 @@ int gui_gadtools(void)
     ret = 0;
 
     if (P.logged_in)
+        strcpy(P.account, "Angemeldet (wird abgefragt ...)");
+    update();
+    if (P.logged_in)
         do_refresh();
-    else
-        update();
 
     while (!quit) {
         ULONG wsig = 1UL << win->UserPort->mp_SigBit;

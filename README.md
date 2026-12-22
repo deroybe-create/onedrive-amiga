@@ -59,7 +59,7 @@ Mit installiertem MUI erscheint die MUI-Oberfläche, sonst GadTools (ab OS 3.0).
 Aus der Shell erzwingt `OneDrive-Einstellungen GADTOOLS` die GadTools-Fassung.
 
 **Bauen:** `make prefs`. Die MUI-Fassung wird mitgebaut, wenn die MUI-Header
-(`libraries/mui.h`, `proto/muimaster.h`) und `libamiga.a` in der Toolchain
+(`libraries/mui.h`, `proto/muimaster.h`) in der Toolchain
 liegen; sonst entsteht nur die GadTools-Fassung. Eigene MUI-Header:
 `make prefs MUIINC=/pfad/zum/MUI/include`, abschalten mit `MUI=0`.
 

@@ -27,7 +27,25 @@ int gui_mui(void)
 #include <proto/exec.h>
 #include <proto/intuition.h>
 #include <proto/muimaster.h>
-#include <clib/alib_protos.h>
+
+/* DoMethod selbst über utility.library statt aus libamiga: libamiga bringt
+ * eigene sprintf/printf mit (16-Bit-%d), die sonst die der C-Bibliothek
+ * verdrängen und die HTTP-Anfragen verfälschen. */
+#define UTILITY_BASE_NAME OD_UtilityBase
+#include <proto/utility.h>
+static void *OD_UtilityBase;
+
+static ULONG od_DoMethodA(Object *obj, Msg msg)
+{
+    return CallHookPkt((struct Hook *)OCLASS(obj), obj, msg);
+}
+
+/* Die Argumente liegen beim 68k hintereinander auf dem Stack */
+static ULONG od_DoMethod(Object *obj, ULONG method, ...)
+{
+    return od_DoMethodA(obj, (Msg)&method);
+}
+#define DoMethod od_DoMethod
 
 #include "od_login.h"
 
@@ -97,7 +115,7 @@ static void read_fields(void)
 
 static Object *build(void)
 {
-    static const char *const vstr = "$VER: OneDrive-Einstellungen 0.1 (22.12.2026)";
+    static const char *const vstr = "$VER: OneDrive-Einstellungen 0.2 (22.12.2026)";
 
     return ApplicationObject,
         MUIA_Application_Title,       (ULONG)"OneDrive-Einstellungen",
@@ -254,12 +272,18 @@ int gui_mui(void)
     ULONG sigs = 0, tsig = prefs_timer_signal(), open = 0;
     int running = 1;
 
-    MUIMasterBase = OpenLibrary((STRPTR)MUIMASTER_NAME, 19);
-    if (!MUIMasterBase)
+    OD_UtilityBase = OpenLibrary((STRPTR)"utility.library", 37);
+    if (!OD_UtilityBase)
         return -1;
+    MUIMasterBase = OpenLibrary((STRPTR)MUIMASTER_NAME, 19);
+    if (!MUIMasterBase) {
+        CloseLibrary(OD_UtilityBase);
+        return -1;
+    }
     app = build();
     if (!app) {
         CloseLibrary(MUIMasterBase);
+        CloseLibrary(OD_UtilityBase);
         return -1;
     }
 
@@ -283,13 +307,15 @@ int gui_mui(void)
     if (!open) {
         MUI_DisposeObject(app);
         CloseLibrary(MUIMasterBase);
+        CloseLibrary(OD_UtilityBase);
         return -1;
     }
 
     if (P.logged_in)
+        strcpy(P.account, "Angemeldet (wird abgefragt ...)");
+    update();
+    if (P.logged_in)
         do_refresh();
-    else
-        update();
 
     while (running) {
         ULONG id = DoMethod(app, MUIM_Application_NewInput, (ULONG)&sigs);
@@ -351,6 +377,7 @@ int gui_mui(void)
     SetAttrs(win, MUIA_Window_Open, FALSE, TAG_END);
     MUI_DisposeObject(app);
     CloseLibrary(MUIMasterBase);
+    CloseLibrary(OD_UtilityBase);
     return 0;
 }
 

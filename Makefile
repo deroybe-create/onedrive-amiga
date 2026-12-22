@@ -51,8 +51,8 @@ PUT_OBJ     = $(patsubst src/%.c,$(BUILD)/%.o,$(PUT_SRC))
 HANDLER_OBJ = $(patsubst src/%.c,$(BUILD)/h/%.o,$(HANDLER_SRC))
 PREFS_OBJ   = $(patsubst src/%.c,$(BUILD)/p/%.o,$(PREFS_SRC))
 
-# Einstellungsprogramm: MUI-Oberfläche nur, wenn die MUI-Header und libamiga
-# (für DoMethod) da sind. Sonst nur GadTools. Erzwingen: make MUI=0 / MUI=1,
+# Einstellungsprogramm: MUI-Oberfläche nur, wenn die MUI-Header da sind,
+# sonst nur GadTools. Erzwingen: make MUI=0 / MUI=1,
 # eigene MUI-Header: make MUIINC=/pfad/zum/MUI/include
 MUIINC   ?=
 ifeq ($(COMPILER),vbcc)
@@ -64,11 +64,8 @@ else
   ifneq ($(MUIINC),)
     MUI_H += $(wildcard $(MUIINC)/libraries/mui.h)
   endif
-  LIBAMIGA = $(wildcard $(TOOLCHAIN)/m68k-amigaos/lib/libamiga.a $(TOOLCHAIN)/m68k-amigaos/libnix/lib/libamiga.a)
   ifneq ($(strip $(MUI_H)),)
-    ifneq ($(strip $(LIBAMIGA)),)
-      MUI ?= 1
-    endif
+    MUI ?= 1
   endif
   MUI ?= 0
 endif
@@ -78,7 +75,6 @@ PCFLAGS  = $(CFLAGS) -fno-builtin-printf -fno-builtin-puts -fno-builtin-putchar 
 PLIBS    = $(LIBS)
 ifeq ($(MUI),1)
   PCFLAGS += -DOD_MUI
-  PLIBS   += -lamiga
   ifneq ($(MUIINC),)
     PCFLAGS += -idirafter $(MUIINC)
   endif
@@ -141,7 +137,7 @@ $(BUILD)/onedrive-handler: $(HANDLER_OBJ)
 $(BUILD)/OneDrive-Einstellungen: $(PREFS_OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(PLIBS)
 	@if [ "$(MUI)" = "1" ]; then echo "Einstellungsprogramm: MUI und GadTools"; \
-	else echo "Einstellungsprogramm: nur GadTools (MUI-Header oder libamiga nicht gefunden)"; fi
+	else echo "Einstellungsprogramm: nur GadTools (MUI-Header nicht gefunden)"; fi
 
 $(BUILD)/p/%.o: src/%.c
 	@mkdir -p $(dir $@)
