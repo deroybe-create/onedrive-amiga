@@ -172,7 +172,9 @@ kein Standardprogramm, trägt der Handler das des übergeordneten Typs ein
 (z. B. `def_picture`), bei Bildern, Texten und Tönen sonst MultiView. Für andere
 Typen (etwa PDF) kann man das Standardprogramm in `ENV:Sys/def_<typ>.info`
 selbst setzen. Speichert man ein Icon
-(„Position speichern“), entsteht eine echte `.info` in OneDrive. In Shell und
+(„Position speichern“), entsteht eine echte `.info` in OneDrive. Unter OS 3.1 (icon.library vor V44) liegen alle Icon-Bilder im Chip-RAM; dort
+nimmt der Handler deshalb nur ein Bild pro Icon und ersetzt große Standard-Icons
+(über 1 KB) durch das kleine eingebaute. In Shell und
 Dateimanagern erscheinen die virtuellen `.info`-Dateien ebenfalls; wer das nicht
 möchte, lässt `ICONS` weg.
 

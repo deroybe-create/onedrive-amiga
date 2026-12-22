@@ -628,6 +628,16 @@ static int vi_read_file(const char *path, struct vicon *v)
  * wird eins eingetragen: das des übergeordneten Typs oder MultiView.
  * Sonst meldet die Workbench beim Doppelklick "kein Standardprogramm",
  * weil sie bei vorhandener .info die DefIcons-Kette nicht befragt. */
+/* So viele Bytes Chip-RAM darf ein virtuelles Icon unter OS 3.1 belegen */
+#define VI_CHIP_LIMIT 1024
+
+static long vi_image_bytes(const struct Image *im)
+{
+    if (!im)
+        return 0;
+    return (long)((im->Width + 15) / 16) * 2 * im->Height * im->Depth;
+}
+
 static struct vicon *vi_load(const char *type)
 {
     char path[64], tool[256];
@@ -681,8 +691,34 @@ static struct vicon *vi_load(const char *type)
     if (!d)
         return NULL;
 
+    /* Vor OS 3.5 (icon.library < 44) legt die Workbench das Bild jedes Icons
+     * im Chip-RAM ab. Bei hunderten virtuellen Icons läuft es sonst voll:
+     * große Standard-Icons durch das kleine eingebaute ersetzen und nur ein
+     * Bild verwenden (Auswahl durch Invertieren). */
+    if (IconBase->lib_Version < 44) {
+        /* das zweite Bild fällt unten ohnehin weg */
+        long bytes = vi_image_bytes((struct Image *)d->do_Gadget.GadgetRender);
+        if (bytes > VI_CHIP_LIMIT) {
+            struct DiskObject *small = GetDefDiskObject(d->do_Type == WBDRAWER ? WBDRAWER :
+                                                        d->do_Type == WBDISK ? WBDISK : WBPROJECT);
+            if (small) {
+                od_log("  Icon %s: %ld Bytes Chip-RAM zu gro\337, nehme eingebautes Icon\n", type, bytes);
+                if (small->do_Type == WBPROJECT && d->do_DefaultTool && d->do_DefaultTool[0])
+                    strncpy(tool, (const char *)d->do_DefaultTool, sizeof(tool) - 1);
+                else
+                    tool[0] = 0;
+                tool[sizeof(tool) - 1] = 0;
+                FreeDiskObject(d);
+                d = small;
+                if (tool[0])
+                    goto have_tool;
+            }
+        }
+    }
+
     tool[0] = 0;
-    if (d->do_Type == WBPROJECT && (!d->do_DefaultTool || !d->do_DefaultTool[0])) {
+have_tool:
+    if (!tool[0] && d->do_Type == WBPROJECT && (!d->do_DefaultTool || !d->do_DefaultTool[0])) {
         const char *fb;
         vi_tool_of(parent, tool, sizeof(tool));
         if (!tool[0] && (fb = vi_fallback_tool(type, parent)) != NULL)
@@ -697,8 +733,16 @@ static struct vicon *vi_load(const char *type)
 
         sprintf(tmp, "T:onedrive-icon-%.20s", type);
         sprintf(tmpinfo, "%s.info", tmp);
+        APTR old_sel = d->do_Gadget.SelectRender;
+        UWORD old_flags = d->do_Gadget.Flags;
+
         if (tool[0])
             d->do_DefaultTool = (STRPTR)tool;
+        if (IconBase->lib_Version < 44 && old_sel) {
+            /* nur ein Bild: halbiert den Chip-RAM-Bedarf */
+            d->do_Gadget.SelectRender = NULL;
+            d->do_Gadget.Flags = (d->do_Gadget.Flags & ~GFLG_GADGHIGHBITS) | GFLG_GADGHCOMP;
+        }
         if (PutDiskObject((STRPTR)tmp, d)) {
             vi_read_file(tmpinfo, v);
             DeleteFile((STRPTR)tmpinfo);
@@ -706,6 +750,8 @@ static struct vicon *vi_load(const char *type)
                 od_log("  Icon %s: Standardprogramm %s eingetragen\n", type, tool);
         }
         d->do_DefaultTool = old;
+        d->do_Gadget.SelectRender = old_sel;
+        d->do_Gadget.Flags = old_flags;
     }
     FreeDiskObject(d);
     return v->len ? v : NULL;
