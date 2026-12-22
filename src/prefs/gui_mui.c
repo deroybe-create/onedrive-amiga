@@ -32,8 +32,8 @@ int gui_mui(void)
  * eigene sprintf/printf mit (16-Bit-%d), die sonst die der C-Bibliothek
  * verdrängen und die HTTP-Anfragen verfälschen. */
 #define UTILITY_BASE_NAME OD_UtilityBase
+static struct Library *OD_UtilityBase;   /* vor dem Header: die Inline-Funktionen nutzen ihn */
 #include <proto/utility.h>
-static void *OD_UtilityBase;
 
 static ULONG od_DoMethodA(Object *obj, Msg msg)
 {
