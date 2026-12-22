@@ -42,7 +42,6 @@ Mit vbcc: `make COMPILER=vbcc NDK=... AMISSL=...`
 ## Getestete TCP/IP-Stacks
 
 - AmiTCP-NG unter OS 3.1 (68040 mit 25 MHz): läuft, auch große Ordner.
-- NEXUS/IP unter OS 3.2 und 3.9 (schnelle Emulation): läuft.
 
 ## Paket für die Veröffentlichung
 
