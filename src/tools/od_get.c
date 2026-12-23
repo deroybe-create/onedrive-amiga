@@ -288,8 +288,11 @@ int main(void)
         PrintFault(IoErr(), (STRPTR)"od-get");
         return RETURN_FAIL;
     }
-    if (args[ARG_DEBUG])
+    if (args[ARG_DEBUG]) {
         od_http_debug = 1;
+        /* zum Vergleich mit der Task-Adresse in einer Guru-Meldung */
+        printf("[debug] Task von od-get: %08lx\n", (unsigned long)FindTask(NULL));
+    }
     if (args[ARG_CHACHA])
         od_tls_chacha_only = 1;
 
@@ -310,5 +313,7 @@ int main(void)
 out:
     od_token_free();
     FreeArgs(rda);
+    if (od_http_debug)
+        printf("[debug] od-get ist am Ende angekommen\n");
     return ret;
 }
