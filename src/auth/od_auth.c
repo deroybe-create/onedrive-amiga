@@ -17,6 +17,7 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 
+#include "od_stack.h"
 #include "od_config.h"
 #include "od_http.h"
 #include "od_json.h"
@@ -137,7 +138,7 @@ static int do_login(const char *client_id)
 
 /* ---------- Hauptprogramm ---------- */
 
-int main(void)
+static int real_main(void)
 {
     LONG args[ARG_COUNT] = { 0 };
     struct RDArgs *rda;
@@ -184,4 +185,10 @@ out:
         free(resp);
     FreeArgs(rda);
     return ret;
+}
+
+int main(void)
+{
+    /* TLS braucht viel Stack: bei Bedarf selbst umschalten */
+    return od_with_stack(real_main, OD_STACK_SIZE);
 }

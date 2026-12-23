@@ -20,6 +20,7 @@
 #include <proto/exec.h>
 #include <proto/dos.h>
 
+#include "od_stack.h"
 #include "od_config.h"
 #include "od_http.h"
 #include "od_json.h"
@@ -275,7 +276,7 @@ out_buf:
     return ret;
 }
 
-int main(void)
+static int real_main(void)
 {
     LONG args[ARG_COUNT] = { 0 };
     struct RDArgs *rda;
@@ -320,4 +321,10 @@ out:
     if (od_http_debug)
         printf("[debug] od-get ist am Ende angekommen\n");
     return ret;
+}
+
+int main(void)
+{
+    /* TLS braucht viel Stack: bei Bedarf selbst umschalten */
+    return od_with_stack(real_main, OD_STACK_SIZE);
 }

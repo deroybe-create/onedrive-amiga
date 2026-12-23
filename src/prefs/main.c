@@ -14,8 +14,9 @@
 #include <proto/intuition.h>
 
 #include "prefs.h"
+#include "od_stack.h"
 
-static const char version[] = "$VER: OneDrive-Einstellungen 0.6 (23.12.2026)";
+static const char version[] = "$VER: OneDrive-Einstellungen 0.7 (23.12.2026)";
 
 /* OpenSSL braucht beim TLS-Aufbau viel Stack */
 unsigned long __stack = 65536;
@@ -32,8 +33,13 @@ static void request(const char *text)
     EasyRequestArgs(NULL, &es, NULL, NULL);
 }
 
-int main(int argc, char **argv)
+static int g_argc;
+static char **g_argv;
+
+static int real_main(void)
 {
+    int argc = g_argc;
+    char **argv = g_argv;
     int force_gt = 0, ret = -1;
 
     (void)argv;
@@ -73,4 +79,12 @@ int main(int argc, char **argv)
 
     prefs_cleanup();
     return ret < 0 ? RETURN_FAIL : RETURN_OK;
+}
+
+int main(int argc, char **argv)
+{
+    g_argc = argc;
+    g_argv = argv;
+    /* TLS braucht viel Stack; von der Workbench gibt es oft nur 4 KB */
+    return od_with_stack(real_main, OD_STACK_SIZE);
 }
