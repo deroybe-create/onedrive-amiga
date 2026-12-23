@@ -2,7 +2,7 @@ Short:        Microsoft OneDrive as an AmigaDOS drive
 Author:       deroybe
 Uploader:     deroybe <oybe@gmx.de>
 Type:         comm/net
-Version:      0.16
+Version:      0.17
 Architecture: m68k-amigaos >= 3.1.0
 Distribution: Aminet
 Requires:     util/libs/AmiSSL-5.x-OS3.lha, util/libs/filesysbox.m68k-amigaos.lha, a TCP/IP stack
@@ -52,8 +52,10 @@ Notes
   - Login uses the OAuth device code flow. Your Microsoft password is never
     entered on the Amiga. The tokens are stored in ENVARC:onedrive-amiga/.
     "Abmelden" (log out) deletes them.
-  - TLS is CPU-heavy: on a plain 68020/030 transfers are slow, on fast
-    accelerators and emulators they reach several MB/s.
+  - TLS is CPU-heavy. Each new connection takes about 25 s on a 68020 at
+    14 MHz and 5-7 s on a 68040 at 25 MHz; connections are kept open and
+    reused, so this mostly hits the first access. Fast accelerators and
+    emulators reach several MB/s.
   - Folder contents are cached for 2 minutes (adjustable). Changes made on
     other devices show up after that.
   - Written files are kept in T: and uploaded when the file is closed. T:

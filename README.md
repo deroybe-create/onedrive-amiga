@@ -43,7 +43,7 @@ Mit vbcc: `make COMPILER=vbcc NDK=... AMISSL=...`
 
 Jede neue TLS-Verbindung kostet auf einem 68030/040 mehrere Sekunden. Deshalb
 spricht onedrive-amiga HTTP/1.1 mit Keep-Alive: Verbindungen zu einem Server
-bleiben bis zu 50 Sekunden offen und werden für die nächste Anfrage
+bleiben bis zu 2 Minuten offen und werden für die nächste Anfrage
 weiterverwendet. Hat der Server eine aufgehobene Verbindung inzwischen
 geschlossen, wird die Anfrage einmal auf einer frischen Verbindung wiederholt
 (nicht bei gestreamten Uploads).

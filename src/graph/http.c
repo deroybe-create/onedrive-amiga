@@ -262,7 +262,7 @@ static void debug_log(const char *title, const char *data, int len)
 /* Offen gehaltene Verbindungen (HTTP/1.1 Keep-Alive): jede neue TLS-
  * Verbindung kostet auf einem 68030/040 mehrere Sekunden. */
 #define POOL_MAX        4
-#define POOL_IDLE_SECS  50
+#define POOL_IDLE_SECS  120   /* schließt der Server früher, wird einmal neu verbunden */
 #define DRAIN_MAX       65536   /* so viel Rest wird gelesen, um die Verbindung zu behalten */
 
 struct pooled {
