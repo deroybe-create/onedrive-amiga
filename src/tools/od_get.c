@@ -291,7 +291,11 @@ int main(void)
     if (args[ARG_DEBUG]) {
         od_http_debug = 1;
         /* zum Vergleich mit der Task-Adresse in einer Guru-Meldung */
-        printf("[debug] Task von od-get: %08lx\n", (unsigned long)FindTask(NULL));
+        {
+            struct Task *me = FindTask(NULL);
+            printf("[debug] Task von od-get: %08lx, Stack %ld Bytes\n", (unsigned long)me,
+                   (long)((char *)me->tc_SPUpper - (char *)me->tc_SPLower));
+        }
     }
     if (args[ARG_CHACHA])
         od_tls_chacha_only = 1;
