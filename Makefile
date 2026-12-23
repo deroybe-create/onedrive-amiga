@@ -23,7 +23,13 @@ else
   CC      = $(TOOLCHAIN)/bin/m68k-amigaos-gcc
   CFLAGS  = -noixemul -m68020 -O2 -Wall -Iinclude \
             -idirafter $(TOOLCHAIN)/m68k-amigaos/ndk-include
-  LDFLAGS = -noixemul -m68020 -s
+  # make DEBUGBUILD=1: Programme mit Symbolen und Map-Datei (für MungWall/Enforcer)
+  ifeq ($(DEBUGBUILD),1)
+    LDFLAGS = -noixemul -m68020 -g -Wl,-Map=$@.map
+    CFLAGS += -g
+  else
+    LDFLAGS = -noixemul -m68020 -s
+  endif
   LIBS    =
 endif
 
