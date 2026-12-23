@@ -2,19 +2,36 @@
 
 Microsoft OneDrive als AmigaDOS-Laufwerk (`ONEDRIVE:`) für klassische Amigas mit AmigaOS 3.x.
 
-> **Status:** Frühe Entwicklung – noch nicht benutzbar.
+> **Status:** Version 0.17 – benutzbar, getestet unter AmigaOS 3.1, 3.2 und 3.9.
+> Fertiges Paket mit Installer auf Aminet (`comm/net/onedrive-amiga.lha`).
 
-## Ziel
+## Was es kann
 
-- Anmeldung über den **Device Code Flow**: Der Amiga zeigt einen kurzen Code an, die Bestätigung erfolgt am Handy oder PC. Ein moderner Browser auf dem Amiga ist nicht nötig.
-- Ein DOS-Handler, der OneDrive als normales Laufwerk einbindet. Workbench, Shell und Dateimanager können dann direkt darauf zugreifen.
-- Zugriff über die Microsoft Graph API (REST/JSON) mit TLS über AmiSSL 5.
+- **Laufwerk `ONEDRIVE:`** für Workbench, Shell und Dateimanager wie Directory Opus:
+  Ordner ansehen, Dateien öffnen, kopieren, umbenennen und löschen.
+- **Anmeldung über den Device Code Flow:** Der Amiga zeigt einen kurzen Code an,
+  die Bestätigung erfolgt am Handy oder PC. Das Microsoft-Passwort wird nie am
+  Amiga eingegeben, ein moderner Browser ist nicht nötig.
+- **Einstellungsprogramm** mit MUI oder GadTools: Anmelden, Optionen, Einbinden,
+  auf Wunsch beim Systemstart.
+- **Shell-Werkzeuge** `od-auth`, `od-ls`, `od-get`, `od-put`.
+- Zugriff über die Microsoft Graph API mit TLS über AmiSSL 5, Verbindungen werden
+  offen gehalten und weiterverwendet.
 
-## Geplante Voraussetzungen
+## Voraussetzungen
 
 - AmigaOS 3.1 oder neuer, 68020 oder besser, Fast-RAM
 - TCP/IP-Stack (z. B. Roadshow, AmiTCP, Miami)
-- AmiSSL 5
+- AmiSSL 5 (Aminet `util/libs/AmiSSL-5.x-OS3.lha`)
+- filesysbox.library V54 (Aminet `util/libs/filesysbox.m68k-amigaos.lha`)
+- ein Microsoft-Konto (privat oder Arbeit/Schule)
+
+## Installation
+
+1. Archiv auspacken und `Install-OneDrive` doppelklicken.
+2. `SYS:Prefs/OneDrive-Einstellungen` starten, **Anmelden** klicken und den Code
+   am Handy oder PC bestätigen.
+3. **Einbinden** klicken – OneDrive erscheint auf der Workbench.
 
 ## Aufbau
 
@@ -212,7 +229,9 @@ Startup-Zeile der Mountlist; die Datei hat Vorrang.
 3. ✓ `od-get` – Datei herunterladen (Streaming, Umleitungen)
 4. ✓ `od-put` – Datei hochladen (kleine Dateien direkt, große in Teilen)
 5. ✓ DOS-Handler `ONEDRIVE:` – nutzbar aus Workbench, Shell und Directory Opus
-6. Einstellungsprogramm: GadTools, wahlweise MUI (erste Version, wird getestet)
+6. ✓ Einstellungsprogramm: GadTools, wahlweise MUI
+7. ✓ Installer, Icons, Aminet-Paket
+8. Ideen für später: weitere Cloud-Dienste (Google Drive, Dropbox)
 
 Zielsystem: AmigaOS 3.1 oder neuer, 68020+.
 
