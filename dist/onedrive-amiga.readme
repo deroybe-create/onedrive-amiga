@@ -1,5 +1,5 @@
 Short:        Microsoft OneDrive as an AmigaDOS drive
-Author:       deroybe
+Author:       Uwe Steiger
 Uploader:     deroybe <oybe@gmx.de>
 Type:         comm/net
 Version:      0.17
@@ -85,9 +85,9 @@ is not affiliated with or endorsed by Microsoft.
 Deutsch
 =======
 
-Dein Microsoft OneDrive erscheint als Laufwerk ONEDRIVE: und lässt sich aus
+Dein Microsoft OneDrive erscheint als Laufwerk ONEDRIVE: und laesst sich aus
 der Workbench, der Shell und Dateimanagern wie Directory Opus benutzen:
-Ordner ansehen, Dateien öffnen, kopieren, umbenennen und löschen.
+Ordner ansehen, Dateien oeffnen, kopieren, umbenennen und loeschen.
 
 Voraussetzungen: AmigaOS 3.1 oder neuer, 68020+, TCP/IP-Stack, AmiSSL 5,
 filesysbox.library V54 und ein Microsoft-Konto.
@@ -96,15 +96,15 @@ Installation:
 
   1. Install-OneDrive doppelklicken.
   2. SYS:Prefs/OneDrive-Einstellungen starten, "Anmelden" klicken, die
-     angezeigte Seite am Handy oder PC öffnen, Code eingeben, bestätigen.
+     angezeigte Seite am Handy oder PC oeffnen, Code eingeben, bestaetigen.
   3. "Einbinden" klicken. Mit "Beim Systemstart einbinden" kommt das
      Laufwerk bei jedem Start von selbst.
 
 Das Microsoft-Passwort wird nie am Amiga eingegeben. Die Anmeldedaten liegen
-in ENVARC:onedrive-amiga/ und werden mit "Abmelden" gelöscht.
+in ENVARC:onedrive-amiga/ und werden mit "Abmelden" geloescht.
 
 Hinweise: Ordnerinhalte werden 2 Minuten zwischengespeichert. Geschriebene
-Dateien landen erst in T: und werden beim Schließen hochgeladen. Schutzbits
+Dateien landen erst in T: und werden beim Schliessen hochgeladen. Schutzbits
 und Kommentare speichert OneDrive nicht.
 
 Quelltext (MIT-Lizenz): https://github.com/deroybe-create/onedrive-amiga
