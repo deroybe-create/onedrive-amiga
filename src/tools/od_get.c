@@ -26,7 +26,7 @@
 #include "od_json.h"
 #include "od_token.h"
 
-static const char version[] = "$VER: od-get 0.1 (20.12.2026)";
+static const char version[] = "$VER: od-get 0.2 (23.12.2026)";
 
 unsigned long __stack = 65536;
 

@@ -29,7 +29,7 @@
 #include "od_token.h"
 #include "od_drive.h"
 
-static const char version[] = "$VER: od-put 0.1 (20.12.2026)";
+static const char version[] = "$VER: od-put 0.2 (23.12.2026)";
 
 unsigned long __stack = 65536;
 

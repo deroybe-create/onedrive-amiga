@@ -23,7 +23,7 @@
 #include "od_json.h"
 #include "od_token.h"
 
-static const char version[] = "$VER: od-auth 0.2 (20.12.2026)";
+static const char version[] = "$VER: od-auth 0.3 (23.12.2026)";
 
 /* OpenSSL braucht beim TLS-Aufbau viel Stack. libnix (gcc) und vbcc legen
  * beim Start automatisch einen größeren Stack an, wenn __stack gesetzt ist. */
