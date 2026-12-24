@@ -2,7 +2,7 @@
 
 Microsoft OneDrive als AmigaDOS-Laufwerk (`ONEDRIVE:`) für klassische Amigas mit AmigaOS 3.x.
 
-> **Status:** Version 0.17 – benutzbar, getestet unter AmigaOS 3.1, 3.2 und 3.9.
+> **Status:** Version 0.17 – benutzbar, getestet unter AmigaOS 3.1, 3.2, 3.9 und ApolloOS.
 > Fertiges Paket mit Installer auf Aminet (`comm/net/onedrive-amiga.lha`).
 
 ## Was es kann
@@ -68,6 +68,13 @@ geschlossen, wird die Anfrage einmal auf einer frischen Verbindung wiederholt
 ## Getestete TCP/IP-Stacks
 
 - AmiTCP-NG unter OS 3.1 (68040 mit 25 MHz): läuft, auch große Ordner.
+
+## Getestete Systeme
+
+- AmigaOS 3.1, 3.2 und 3.9 (WinUAE, 68020 bis 68040)
+- Raspberry Pi mit Pi4000 (Bare Metal)
+- Vampire V4 Standalone mit ApolloOS 9.5 – mit AmiSSL 5 von Aminet; das bei
+  ApolloOS mitgelieferte OpenSSL reicht nicht, onedrive-amiga braucht AmiSSL.
 - AmiNetXDuo: auf langsamen Rechnern bricht der Stack große Antworten
   (z. B. Ordner mit vielen hundert Einträgen) nach zufälliger Menge ab
   (`unexpected eof`, errno 32). Dort besser einen anderen Stack verwenden.

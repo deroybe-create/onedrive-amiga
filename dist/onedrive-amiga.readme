@@ -69,7 +69,10 @@ Notes
     ENVARC:onedrive-amiga/options.
   - Protection bits and comments are not stored by OneDrive.
   - The user interface is in German for now.
-  - Tested with AmiTCP-NG on OS 3.1 (68040/25 MHz), and on OS 3.2 and 3.9.
+  - Tested with AmiTCP-NG on OS 3.1 (68040/25 MHz), and on OS 3.2 and 3.9,
+    on a Raspberry Pi with Pi4000 (bare metal) and on a Vampire V4
+    Standalone with ApolloOS 9.5. ApolloOS needs AmiSSL 5 from Aminet;
+    its bundled OpenSSL is not enough.
     With AmiNetXDuo large folder listings get cut off on slow machines
     (the stack drops the connection); use another stack there.
 
