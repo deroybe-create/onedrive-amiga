@@ -334,13 +334,13 @@ void prefs_update_local(void)
     P.logged_in = file_exists(OD_ENVARC_DIR "/refresh_token");
 
     if (P.mount_pending)
-        strcpy(P.drive, DEVICE_NAME ": wird eingebunden ...");
+        strcpy(P.drive, "wird eingebunden ...");
     else if (P.mounted)
-        strcpy(P.drive, DEVICE_NAME ": eingebunden");
+        strcpy(P.drive, "eingebunden");
     else if (!file_exists("L:onedrive-handler"))
         strcpy(P.drive, "L:onedrive-handler fehlt.");
     else
-        strcpy(P.drive, DEVICE_NAME ": nicht eingebunden");
+        strcpy(P.drive, "nicht eingebunden");
 
     if (!P.logged_in) {
         strcpy(P.account, "Nicht angemeldet");
@@ -398,7 +398,7 @@ void prefs_mount(void)
     }
     P.mount_pending = 1;
     P.mount_waited = 0;
-    strcpy(P.drive, DEVICE_NAME ": wird eingebunden ...");
+    strcpy(P.drive, "wird eingebunden ...");
     msg("Wird eingebunden, das kann etwas dauern ...");
     prefs_timer_start(1);
 }
