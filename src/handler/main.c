@@ -999,6 +999,25 @@ static void fill_stat(struct fbx_stat *st, int is_dir, long long size, long mtim
     st->st_blocks  = (st->st_size + 511) / 512;
 }
 
+/* Datum für ein virtuelles Icon: das der zugehörigen Datei bzw. des
+ * Ordners, für Disk.info der Start des Handlers */
+static long vi_mtime(const char *path)
+{
+    static long started;
+    char base[300];
+    struct centry *e;
+    int n = (int)strlen(path);
+
+    if (!started)
+        started = now_secs();
+    if (n <= 5 || n - 5 >= (int)sizeof(base) || strcmp(path, "/Disk.info") == 0)
+        return started;
+    memcpy(base, path, n - 5);          /* ".info" abschneiden */
+    base[n - 5] = 0;
+    e = find_entry(base, NULL);
+    return e ? e->mtime : started;
+}
+
 static int od_getattr(const char *path, struct fbx_stat *st)
 {
     struct ofile *f;
@@ -1026,7 +1045,7 @@ static int od_getattr(const char *path, struct fbx_stat *st)
         struct vicon *v = vi_lookup(path);
         if (!v)
             return -ENOENT;
-        fill_stat(st, 0, v->len, 0);
+        fill_stat(st, 0, v->len, vi_mtime(path));
         return 0;
     }
     fill_stat(st, e->is_dir, e->size, e->mtime);
@@ -1077,7 +1096,7 @@ static int od_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
             v = vi_for(d->e[i].nfc, d->e[i].is_dir);
             if (!v)
                 continue;
-            fill_stat(&st, 0, v->len, 0);
+            fill_stat(&st, 0, v->len, d->e[i].mtime);   /* Datum der Datei */
             if (filler(buf, iname, &st, 0))
                 return 0;
         }
@@ -1088,7 +1107,7 @@ static int od_readdir(const char *path, void *buf, fuse_fill_dir_t filler,
                 if (name_equal(d->e[k].nfc, "Disk.info"))
                     j = 1;
             if (v && !j) {
-                fill_stat(&st, 0, v->len, 0);
+                fill_stat(&st, 0, v->len, vi_mtime("/Disk.info"));
                 filler(buf, "Disk.info", &st, 0);
             }
         }
